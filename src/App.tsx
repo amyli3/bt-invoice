@@ -53,6 +53,7 @@ import UnderageFlows from './components/UnderageFlows';
 import OpenbookFlow from './components/OpenbookFlow';
 import OwnerInvoicesPage from './components/OwnerInvoicesPage';
 import JobDetailsPage from './components/JobDetailsPage';
+import InternalUsersPage from './components/InternalUsersPage';
 import CompanySettingsPage from './components/CompanySettingsPage';
 import BillsGridPage from './components/BillsGridPage';
 import JobCostingBudgetOB from './components/JobCostingBudgetOB';
@@ -63,9 +64,9 @@ import { getNextId } from './mockData';
 import { TIME_INTERVAL_DEMO_INVOICES, JULY_TIME_INTERVAL_ITEMS, type DemoInvoiceRow } from './mockData';
 import type { InvoicingMode, DrawScheduleLine, Job } from './types';
 
-type PageType = 'invoice' | 'invoice-2' | 'invoice-3' | 'invoice-full-page' | 'invoice-full-page-reimagined' | 'invoice-full-page-reimagined-2' | 'client-preview-invoice-old' | 'client-preview-modal' | 'job-price-summary' | 'selections' | 'selections-workshop' | 'option-detail' | 'progress-invoice' | 'change-order' | 'change-order-list' | 'client-portal' | 'client-jps' | 'estimate' | 'estimate-ob' | 'job-proposal' | 'job-proposal-ob' | 'client-selections' | 'client-selections-workshop' | 'client-selections-2' | 'client-selections-3' | 'job-costing-budget' | 'underage-flows' | 'job-details-clients' | 'owner-invoices' | 'openbook' | 'job-details' | 'company-settings' | 'bills';
+type PageType = 'invoice' | 'invoice-2' | 'invoice-3' | 'invoice-full-page' | 'invoice-full-page-reimagined' | 'invoice-full-page-reimagined-2' | 'client-preview-invoice-old' | 'client-preview-modal' | 'job-price-summary' | 'selections' | 'selections-workshop' | 'option-detail' | 'progress-invoice' | 'change-order' | 'change-order-list' | 'client-portal' | 'client-jps' | 'estimate' | 'estimate-ob' | 'job-proposal' | 'job-proposal-ob' | 'client-selections' | 'client-selections-workshop' | 'client-selections-2' | 'client-selections-3' | 'job-costing-budget' | 'underage-flows' | 'job-details-clients' | 'owner-invoices' | 'openbook' | 'job-details' | 'company-settings' | 'internal-users' | 'bills';
 
-const validPages: PageType[] = ['invoice', 'invoice-2', 'invoice-3', 'invoice-full-page', 'invoice-full-page-reimagined', 'invoice-full-page-reimagined-2', 'client-preview-invoice-old', 'client-preview-modal', 'job-price-summary', 'selections', 'selections-workshop', 'option-detail', 'progress-invoice', 'change-order', 'change-order-list', 'client-portal', 'client-jps', 'estimate', 'estimate-ob', 'job-proposal', 'job-proposal-ob', 'client-selections', 'client-selections-workshop', 'client-selections-2', 'client-selections-3', 'job-costing-budget', 'underage-flows', 'job-details-clients', 'owner-invoices', 'openbook', 'job-details', 'company-settings', 'bills'];
+const validPages: PageType[] = ['invoice', 'invoice-2', 'invoice-3', 'invoice-full-page', 'invoice-full-page-reimagined', 'invoice-full-page-reimagined-2', 'client-preview-invoice-old', 'client-preview-modal', 'job-price-summary', 'selections', 'selections-workshop', 'option-detail', 'progress-invoice', 'change-order', 'change-order-list', 'client-portal', 'client-jps', 'estimate', 'estimate-ob', 'job-proposal', 'job-proposal-ob', 'client-selections', 'client-selections-workshop', 'client-selections-2', 'client-selections-3', 'job-costing-budget', 'underage-flows', 'job-details-clients', 'owner-invoices', 'openbook', 'job-details', 'company-settings', 'internal-users', 'bills'];
 
 function getInitialPage(): PageType {
   // Support ?page=X query param (used when hash is occupied by Figma capture)
@@ -1210,6 +1211,17 @@ export default function App() {
         <TopNav onNavigate={(page) => setActivePage(page as PageType)} />
         <div style={{flex: 1, minHeight: 0, overflowY: 'auto'}}>
           <BillsGridPage />
+        </div>
+      </div>
+    );
+  }
+
+  if (activePage === 'internal-users') {
+    return (
+      <div style={{display: 'flex', flexDirection: 'column', height: '100vh'}}>
+        <TopNav onNavigate={(page) => setActivePage(page as PageType)} />
+        <div style={{flex: 1, overflowY: 'auto'}}>
+          <InternalUsersPage />
         </div>
       </div>
     );
