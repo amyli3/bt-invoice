@@ -17,61 +17,27 @@ export const QBO_PAYMENT_ACCOUNTS: PaymentAccount[] = [
   { name: 'Chase Ink Business Cash (9937)', type: 'Credit card' },
   { name: 'American Express Gold (1008)', type: 'Credit card' },
   { name: 'Operating Checking (1234)', type: 'Bank' },
+  { name: 'Payroll Checking (5521)', type: 'Bank' },
+  { name: 'Reserve Savings (8890)', type: 'Bank' },
 ];
 
 const KEY = 'bt-invoice:hidden-payment-accounts';
 const ALIAS_KEY = 'bt-invoice:payment-account-aliases';
 const ACCESS_KEY = 'bt-invoice:payment-account-access';
 const VIEWER_KEY = 'bt-invoice:payment-account-viewer';
-const MANAGERS_KEY = 'bt-invoice:payment-account-managers';
 
 /* The internal users the access list can name. Owners can always use every
    account, so they are never listed per account and can't be taken off one. */
-export type Person = { name: string; role: string; email: string };
-
-/* The roles on the Internal Users page, in the order its Role picker lists them.
-   The standard ones first, then any the company made itself. Only Org owner has
-   built-in access to every payment account. */
-export const STANDARD_ROLES = [
-  'Admin', 'Project manager', 'Field crew', 'Org owner', 'Design coordinator',
-  'Purchasing and finance', 'Sales and warranty', 'Bookkeeper', 'Architect', 'Sales rep',
-  'Office manager', 'Sales manager', 'Selections coordinator', 'Project estimator',
-  'Purchasing coordinator', 'Warranty coordinator',
-];
-export const CUSTOM_ROLES = ['Online Bill Pay role test'];
-export const OWNER_ROLE = 'Org owner';
-
+export type Person = { name: string; title: string; owner?: boolean };
 export const PEOPLE: Person[] = [
-  { name: 'Amy Li', role: 'Org owner', email: 'amy.li@example.com' },
-  { name: 'John Doe', role: 'Project manager', email: 'john.doe@example.com' },
-  { name: 'Jane Smith', role: 'Project manager', email: 'jane.smith@example.com' },
-  { name: 'Sam Taylor', role: 'Bookkeeper', email: 'sam.taylor@example.com' },
+  { name: 'Amy Li', title: 'Owner', owner: true },
+  { name: 'John Doe', title: 'Project Manager' },
+  { name: 'Jane Smith', title: 'Project Manager' },
+  { name: 'Sam Taylor', title: 'Bookkeeper' },
 ];
 
-/* Role each person holds right now. Changing it on the Internal Users page is saved
-   here, so "owner" always follows the role. */
-const ROLES_KEY = 'bt-invoice:payment-account-roles';
-function loadRoles(): Record<string, string> {
-  const base: Record<string, string> = Object.fromEntries(PEOPLE.map(p => [p.name, p.role]));
-  try {
-    const raw = window.localStorage.getItem(ROLES_KEY);
-    const parsed = raw ? JSON.parse(raw) : {};
-    if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
-      for (const [k, v] of Object.entries(parsed)) if (k in base && typeof v === 'string') base[k] = v;
-    }
-  } catch { /* storage unavailable */ }
-  return base;
-}
-let roles: Record<string, string> = loadRoles();
-
-export const roleOf = (name: string) => roles[name] ?? PEOPLE.find(p => p.name === name)?.role ?? '';
-export const isOwner = (name: string) => roleOf(name) === OWNER_ROLE;
-
-/* How a role reads next to a name: Org owner shortens to Owner, the rest as is. */
-export const roleTitle = (role: string) => (role === OWNER_ROLE ? 'Owner' : role);
-
-/* How a person reads wherever they are listed: their name and their role. */
-export const personLabel = (p: Person) => `${p.name} (${roleTitle(roleOf(p.name))})`;
+/* How a person reads wherever they are listed: their name and their title. */
+export const personLabel = (p: Person) => `${p.name} (${p.title})`;
 
 /* QuickBooks account name -> the people (besides owners) who can use it. An
    account with no entry here can be used by everyone, which is how it works today. */
@@ -123,6 +89,8 @@ const SAMPLE_NICKNAMES: AliasMap = {
   'Chase Ink Business Cash (9937)': 'Fuel card',
   'American Express Gold (1008)': 'Materials card',
   'Operating Checking (1234)': 'Main account',
+  'Payroll Checking (5521)': 'Payroll',
+  'Reserve Savings (8890)': 'Reserve',
 };
 
 function loadAliases(): AliasMap {
@@ -139,20 +107,6 @@ function loadAliases(): AliasMap {
   }
 }
 
-/* Who besides owners may change the payment account list: nicknames, which accounts
-   show, and who can use each one. Set on the person's Permissions tab. Owners always
-   can, so they are never listed. */
-function loadManagers(): string[] {
-  try {
-    const raw = window.localStorage.getItem(MANAGERS_KEY);
-    const parsed = raw ? JSON.parse(raw) : [];
-    return Array.isArray(parsed) ? parsed.filter((x): x is string => typeof x === 'string') : [];
-  } catch {
-    return [];
-  }
-}
-
-let managers: string[] = loadManagers();
 let hidden: string[] = load();
 let aliases: AliasMap = loadAliases();
 let access: AccessMap = loadAccess();
@@ -186,51 +140,6 @@ export function setPaymentAccountViewer(name: string) {
   listeners.forEach(l => l());
 }
 
-export function setPaymentAccountRoles(next: Record<string, string>) {
-  roles = { ...roles, ...next };
-  try { window.localStorage.setItem(ROLES_KEY, JSON.stringify(roles)); } catch { /* storage unavailable */ }
-  listeners.forEach(l => l());
-}
-
-export function usePaymentAccountRoles(): Record<string, string> {
-  return useSyncExternalStore(subscribe, () => roles);
-}
-
-export function setPaymentAccountManagers(next: string[]) {
-  managers = next;
-  try { window.localStorage.setItem(MANAGERS_KEY, JSON.stringify(next)); } catch { /* storage unavailable */ }
-  listeners.forEach(l => l());
-}
-
-/* What each account is used for: receipts, offline payments, or both. Starts from the
-   account type (cards for receipts, banks for offline payments) until the admin picks. */
-export type UsedFor = 'Receipt' | 'Offline payment';
-export const USED_FOR_OPTIONS: UsedFor[] = ['Receipt', 'Offline payment'];
-const USED_FOR_KEY = 'bt-invoice:payment-account-used-for';
-export const defaultUsedFor = (a: PaymentAccount): UsedFor[] => a.type === 'Credit card' ? ['Receipt'] : ['Offline payment'];
-export const usedForLabel = (v: UsedFor[]) => USED_FOR_OPTIONS.filter(o => v.includes(o)).join(', ');
-function loadUsedFor(): Record<string, UsedFor[]> {
-  try {
-    const parsed = JSON.parse(window.localStorage.getItem(USED_FOR_KEY) || '{}');
-    const out: Record<string, UsedFor[]> = {};
-    if (parsed && typeof parsed === 'object') for (const [k, v] of Object.entries(parsed)) {
-      const list = Array.isArray(v) ? v : v === 'Receipt and offline payment' ? USED_FOR_OPTIONS : [v];
-      const clean = USED_FOR_OPTIONS.filter(o => list.includes(o));
-      if (clean.length) out[k] = clean;
-    }
-    return out;
-  } catch { return {}; }
-}
-let usedFor: Record<string, UsedFor[]> = loadUsedFor();
-export function setPaymentAccountUsedFor(next: Record<string, UsedFor[]>) {
-  usedFor = next;
-  try { window.localStorage.setItem(USED_FOR_KEY, JSON.stringify(next)); } catch { /* storage unavailable */ }
-  listeners.forEach(l => l());
-}
-export function usePaymentAccountUsedFor(): Record<string, UsedFor[]> {
-  return useSyncExternalStore(subscribe, () => usedFor);
-}
-
 const subscribe = (l: () => void) => {
   listeners.add(l);
   return () => { listeners.delete(l); };
@@ -244,19 +153,6 @@ export function usePaymentAccountAccess(): AccessMap {
   return useSyncExternalStore(subscribe, () => access);
 }
 
-export function usePaymentAccountManagers(): string[] {
-  return useSyncExternalStore(subscribe, () => managers);
-}
-
-/* Owners can always manage the list. Anyone else needs the permission. */
-export function canManagePaymentAccounts(personName: string, list: string[]): boolean {
-  return isOwner(personName) || list.includes(personName);
-}
-
-/* What a card reads as to someone who may look but not change: the last four digits
-   are hidden. */
-export const maskCardDigits = (accountName: string) => accountName.replace(/\(\d{4}\)/, '(****)');
-
 export function usePaymentAccountViewer(): string {
   return useSyncExternalStore(subscribe, () => viewer);
 }
@@ -264,7 +160,8 @@ export function usePaymentAccountViewer(): string {
 /* Owners can use every account. Everyone else can use an account that has no
    access list, or one that names them. */
 export function canUseAccount(accountName: string, personName: string, map: AccessMap): boolean {
-  if (isOwner(personName)) return true;
+  const person = PEOPLE.find(p => p.name === personName);
+  if (person?.owner) return true;
   const list = map[accountName];
   return !list || list.includes(personName);
 }
@@ -290,7 +187,8 @@ export function genericAccountName(accountName: string): string {
 
 /* What an account reads as to anyone but the admin: its nickname, else its generic
    name. */
-export const accountDisplayName = (accountName: string, _nicknames?: AliasMap) => accountName;
+export const accountDisplayName = (accountName: string, nicknames: AliasMap) =>
+  nicknames[accountName]?.trim() || genericAccountName(accountName);
 
 /* One entry in the receipt picker: the QuickBooks name is what gets saved, the
    label is what people read. */
@@ -304,11 +202,10 @@ export function usePaymentAccountOptions(): PaymentAccountOption[] {
   const aliasesNow = usePaymentAccountAliases();
   const accessNow = usePaymentAccountAccess();
   const viewerNow = usePaymentAccountViewer();
-  const rolesNow = usePaymentAccountRoles();
   return useMemo(
     () => QBO_PAYMENT_ACCOUNTS
       .filter(a => !hiddenNow.includes(a.name) && canUseAccount(a.name, viewerNow, accessNow))
       .map(a => ({ name: a.name, label: accountDisplayName(a.name, aliasesNow) })),
-    [hiddenNow, aliasesNow, accessNow, viewerNow, rolesNow],
+    [hiddenNow, aliasesNow, accessNow, viewerNow],
   );
 }

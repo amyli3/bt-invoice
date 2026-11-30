@@ -5,8 +5,8 @@ import { JobRail, InsightsFlyout, type Insight } from './BudgetAiVariants';
 import { ChatSurface, ScopeChip, SparkIcon, useBudgetChat, sumRows, type Scope, type AiReply, type Highlight, type FactSection } from './BudgetAssistant';
 import { JOBS as BASE_JOBS, statsForJob } from '../jcbJobs';
 
-// Same job list as the fixed price page, so the picker and chat match on both.
-const JOBS = BASE_JOBS;
+// The test job from the real page comes first, then the sample jobs the rest of the prototype uses.
+const JOBS = [{ id: 'amy', name: 'Amy - selections test job', scale: 1 }, ...BASE_JOBS];
 const OVER_IDS = new Set(BASE_JOBS.filter(j => statsForJob(j).overBy > 0).map(j => j.id));
 
 /**
@@ -130,7 +130,7 @@ const InfoIcon = () => (
 
 export default function JobCostingBudgetOB() {
   const [collapsed, setCollapsed] = useState<Set<string>>(new Set());
-  const [jobId, setJobId] = useState(BASE_JOBS[0].id);
+  const [jobId, setJobId] = useState('amy');
   const [railOpen, setRailOpen] = useState(true);
   const [navH, setNavH] = useState(48);
   useLayoutEffect(() => {

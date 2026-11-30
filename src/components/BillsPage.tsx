@@ -2,7 +2,7 @@ import { useState, useEffect, useRef } from 'react';
 import { createPortal } from 'react-dom';
 import {
   accountDisplayName, PEOPLE as ACCOUNT_PEOPLE, personLabel, setPaymentAccountViewer, usePaymentAccountAliases,
-  usePaymentAccountOptions, usePaymentAccountViewer, usePaymentAccountManagers, canManagePaymentAccounts,
+  usePaymentAccountOptions, usePaymentAccountViewer,
 } from '../paymentAccounts';
 
 /* Bills — the cost side of the job, opposite the owner invoice. One bill/receipt
@@ -403,10 +403,6 @@ export default function BillsPage({ jobName = 'Johnson Residence — Full Remode
   /* The accounts the admin has left visible in Accounting setup. */
   const visibleAccounts = usePaymentAccountOptions();
   const accountViewer = usePaymentAccountViewer();
-  /* Owners, and anyone given the payment account permission, can change who sees
-     which card themselves, so they are not told to ask an admin. */
-  const accountManagers = usePaymentAccountManagers();
-  const canManageAccounts = canManagePaymentAccounts(accountViewer, accountManagers);
   const accountNicknames = usePaymentAccountAliases();
   const [tab, setTab] = useState<'record' | 'lien'>('record');
   const [type, setType] = useState(record?.type ?? 'Receipt');
@@ -852,7 +848,7 @@ export default function BillsPage({ jobName = 'Johnson Residence — Full Remode
                           placeholder="-- None Selected --"
                           options={['', ...visibleAccounts.map(a => a.label)]}
                           invalid={accountError}
-                          footer={canManageAccounts ? undefined : { label: "Can't find your card?", action: 'Ask your admin', onSelect: () => setCardHelpOpen(true) }}
+                          footer={{ label: "Can't find your card?", action: 'Ask your admin', onSelect: () => setCardHelpOpen(true) }}
                         />
                         {accountError && <div style={{ fontSize: 12, color: '#d92d20', marginTop: 4 }}>Payment Account is required</div>}
                         {visibleAccounts.length === 0 && (
@@ -1581,6 +1577,7 @@ export default function BillsPage({ jobName = 'Johnson Residence — Full Remode
           }}>{toast}</div>
         )}
       </div>
+
       {/* Where to go when a card isn't listed. It sits above the record in a portal so
           the record's own scroll and clipping can't hide it. */}
       {cardHelpOpen && createPortal(

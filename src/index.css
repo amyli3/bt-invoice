@@ -9108,6 +9108,7 @@ span.fp-room { display: flex; }
 .ba-explain { display: inline-flex; align-items: center; gap: 6px; border: 0; background: transparent; padding: 2px 0; font-size: 13px; color: var(--bds-color-blue-70); cursor: pointer; text-decoration: underline; text-underline-offset: 2px; }
 .ba-surface { display: flex; flex-direction: column; background: white; border: 1px solid var(--g200); color: var(--g800); font-size: 13px; }
 .ba-panel { flex: none; width: var(--ba-w, 380px); position: sticky; top: 0; height: 100vh; border-width: 0 0 0 1px; }
+.ba-panel { flex: none; width: 380px; position: sticky; top: 0; height: 100vh; border-width: 0 0 0 1px; }
 .ba-floating { position: fixed; right: 24px; bottom: 24px; width: 380px; height: min(560px, calc(100vh - 48px)); border-radius: 16px; box-shadow: 0 12px 40px rgba(0,0,0,.22); z-index: 60; overflow: hidden; }
 .ba-launcher { position: fixed; right: 24px; bottom: 24px; z-index: 60; height: 48px; padding: 0 20px; border-radius: 999px; background: var(--bt-midnight); color: white; border: 0; box-shadow: 0 6px 20px rgba(0,0,0,.28); }
 .ba-launcher svg { color: var(--bds-color-blue-10); }
@@ -9280,6 +9281,7 @@ span.fp-room { display: flex; }
 /* Docked assistant: pin to the viewport (below the top nav) so it stays put while the page scrolls */
 .ba-panel { position: fixed; top: 37px; right: 0; bottom: 0; height: auto; z-index: 40; }
 .jcb-shell.has-panel { padding-right: var(--ba-w, 380px); }
+.jcb-shell.has-panel { padding-right: 380px; }
 
 /* Clickable projected-cost cells */
 .jcb-cell-link { border: 0; background: transparent; padding: 0; font: inherit; color: #0B5BD3; cursor: pointer; }
