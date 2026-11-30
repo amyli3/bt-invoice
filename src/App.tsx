@@ -3,6 +3,7 @@ import { Invoice, ColumnVisibility, ClientColumnVisibility, ClientDetailVisibili
 import { defaultInvoice, EXISTING_INVOICES, DEMO_INVOICE, CLIENT_DETAIL_OPTIONS } from './mockData';
 import { BdsButton } from './bds';
 import TopNav from './components/TopNav';
+import InternalUsersPage from './components/InternalUsersPage';
 import JobSidebar from './components/JobSidebar';
 import PageHeader from './components/PageHeader';
 import InvoiceInfo from './components/InvoiceInfo';
@@ -55,15 +56,17 @@ import OwnerInvoicesPage from './components/OwnerInvoicesPage';
 import JobDetailsPage from './components/JobDetailsPage';
 import CompanySettingsPage from './components/CompanySettingsPage';
 import BillsGridPage from './components/BillsGridPage';
+import JobCostingBudgetOB from './components/JobCostingBudgetOB';
+import { useReviewSettings } from './reviewSettings';
 import { type InvoiceCadence } from './components/InvoiceScheduleModal';
 import { JOBS, INVOICE_TEMPLATES } from './mockData';
 import { getNextId } from './mockData';
 import { TIME_INTERVAL_DEMO_INVOICES, JULY_TIME_INTERVAL_ITEMS, type DemoInvoiceRow } from './mockData';
 import type { InvoicingMode, DrawScheduleLine, Job } from './types';
 
-type PageType = 'invoice' | 'invoice-2' | 'invoice-3' | 'invoice-full-page' | 'invoice-full-page-reimagined' | 'invoice-full-page-reimagined-2' | 'client-preview-invoice-old' | 'client-preview-modal' | 'job-price-summary' | 'selections' | 'selections-workshop' | 'option-detail' | 'progress-invoice' | 'change-order' | 'change-order-list' | 'client-portal' | 'client-jps' | 'estimate' | 'estimate-ob' | 'job-proposal' | 'job-proposal-ob' | 'client-selections' | 'client-selections-workshop' | 'client-selections-2' | 'client-selections-3' | 'job-costing-budget' | 'underage-flows' | 'job-details-clients' | 'owner-invoices' | 'openbook' | 'job-details' | 'company-settings' | 'bills';
+type PageType = 'invoice' | 'invoice-2' | 'invoice-3' | 'invoice-full-page' | 'invoice-full-page-reimagined' | 'invoice-full-page-reimagined-2' | 'client-preview-invoice-old' | 'client-preview-modal' | 'job-price-summary' | 'selections' | 'selections-workshop' | 'option-detail' | 'progress-invoice' | 'change-order' | 'change-order-list' | 'client-portal' | 'client-jps' | 'estimate' | 'estimate-ob' | 'job-proposal' | 'job-proposal-ob' | 'client-selections' | 'client-selections-workshop' | 'client-selections-2' | 'client-selections-3' | 'job-costing-budget' | 'underage-flows' | 'job-details-clients' | 'owner-invoices' | 'openbook' | 'job-details' | 'company-settings' | 'internal-users' | 'bills';
 
-const validPages: PageType[] = ['invoice', 'invoice-2', 'invoice-3', 'invoice-full-page', 'invoice-full-page-reimagined', 'invoice-full-page-reimagined-2', 'client-preview-invoice-old', 'client-preview-modal', 'job-price-summary', 'selections', 'selections-workshop', 'option-detail', 'progress-invoice', 'change-order', 'change-order-list', 'client-portal', 'client-jps', 'estimate', 'estimate-ob', 'job-proposal', 'job-proposal-ob', 'client-selections', 'client-selections-workshop', 'client-selections-2', 'client-selections-3', 'job-costing-budget', 'underage-flows', 'job-details-clients', 'owner-invoices', 'openbook', 'job-details', 'company-settings', 'bills'];
+const validPages: PageType[] = ['invoice', 'invoice-2', 'invoice-3', 'invoice-full-page', 'invoice-full-page-reimagined', 'invoice-full-page-reimagined-2', 'client-preview-invoice-old', 'client-preview-modal', 'job-price-summary', 'selections', 'selections-workshop', 'option-detail', 'progress-invoice', 'change-order', 'change-order-list', 'client-portal', 'client-jps', 'estimate', 'estimate-ob', 'job-proposal', 'job-proposal-ob', 'client-selections', 'client-selections-workshop', 'client-selections-2', 'client-selections-3', 'job-costing-budget', 'underage-flows', 'job-details-clients', 'owner-invoices', 'openbook', 'job-details', 'company-settings', 'internal-users', 'bills'];
 
 function getInitialPage(): PageType {
   // Support ?page=X query param (used when hash is occupied by Figma capture)
@@ -76,6 +79,7 @@ function getInitialPage(): PageType {
 }
 
 export default function App() {
+  const reviewSettings = useReviewSettings();
   const [invoice, setInvoice] = useState<Invoice>(defaultInvoice);
   const [jobOpen, setJobOpen] = useState(false);
   const [selectedJob, setSelectedJob] = useState(1);
@@ -1212,11 +1216,22 @@ export default function App() {
     );
   }
 
-  if (activePage === 'company-settings') {
+  if (activePage === 'internal-users') {
     return (
       <div style={{display: 'flex', flexDirection: 'column', height: '100vh'}}>
         <TopNav onNavigate={(page) => setActivePage(page as PageType)} />
         <div style={{flex: 1, overflowY: 'auto'}}>
+          <InternalUsersPage />
+        </div>
+      </div>
+    );
+  }
+
+  if (activePage === 'company-settings') {
+    return (
+      <div style={{display: 'flex', flexDirection: 'column', height: '100vh'}}>
+        <TopNav onNavigate={(page) => setActivePage(page as PageType)} />
+        <div style={{flex: 1, overflowY: 'auto', display: 'flex', flexDirection: 'column'}}>
           <CompanySettingsPage
             defaultInvoiceKind={defaultInvoiceKind}
             onDefaultInvoiceKindChange={setDefaultInvoiceKind}
@@ -1474,7 +1489,9 @@ export default function App() {
         <div style={{display: 'flex', flex: 1, minHeight: 0}}>
           <JobSidebar open={jobOpen} onToggle={() => setJobOpen(false)} selectedJob={selectedJob} onSelectJob={(id) => { setSelectedJob(id); if (isNarrow) setJobOpen(false); }} onHomeClick={() => setActivePage('client-portal')} onOpenJobDetails={(id) => { setJobDetailsReturnPage(activePage); setSelectedJob(id); setActivePage('job-details'); }} />
           <div className="content-area" style={{overflowY: 'auto'}}>
-            <JobCostingBudget onBack={() => setActivePage('invoice')} onOpenJPS={() => setActivePage('job-price-summary')} />
+            {reviewSettings.contractType === 'open-book'
+              ? <JobCostingBudgetOB />
+              : <JobCostingBudget onBack={() => setActivePage('invoice')} onOpenJPS={() => setActivePage('job-price-summary')} />}
           </div>
         </div>
       </div>

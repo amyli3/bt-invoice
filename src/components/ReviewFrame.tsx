@@ -50,6 +50,37 @@ const REVIEW_VARIANTS = [
     } as Record<string, string>,
   },
   {
+    key: 'viewerRole' as const,
+    label: 'Viewer',
+    options: [
+      { value: 'pm' as const, label: 'PM or owner' },
+      { value: 'bookkeeper' as const, label: 'Bookkeeper' },
+    ],
+    note: {
+      pm: 'Cares about profit and what is going over, so the assistant suggests those questions first.',
+      bookkeeper: 'Cares about what to bill and what has been spent, so the assistant suggests those questions first.',
+    } as Record<string, string>,
+  },
+  {
+    key: 'aiEntry' as const,
+    label: 'AI entry point',
+    stack: true,
+    options: [
+      { value: 'cell' as const, label: 'Panel' },
+      { value: 'compare' as const, label: 'Compare' },
+      { value: 'view' as const, label: 'View bar' },
+      { value: 'floating' as const, label: 'Chat' },
+      { value: 'bar' as const, label: 'Bar' },
+    ],
+    note: {
+      cell: 'The job picker changes jobs and the chat follows it. Sparkles on over-budget cells explain in place.',
+      compare: 'Same panel, but the chat has a job dropdown so you can ask across several jobs without changing the page.',
+      view: 'Describe the view you want and the grid filters and switches columns for you.',
+      floating: 'A launcher bubble opens a hovering chat box.',
+      bar: 'An always-visible prompt bar pinned to the bottom; a thread card expands above it.',
+    } as Record<string, string>,
+  },
+  {
     key: 'coLayout' as const,
     label: 'Change orders',
     options: [
@@ -63,7 +94,7 @@ const REVIEW_VARIANTS = [
   },
   {
     key: 'hiddenLinesLayout' as const,
-    label: 'Hidden line items',
+    label: 'Hidden lines',
     options: [
       { value: 'oneLine' as const, label: 'One line' },
       { value: 'totals' as const, label: 'Totals' },
@@ -150,8 +181,8 @@ export default function ReviewFrame({ children }: { children: ReactNode }) {
               pill's contents shift underfoot mid-walkthrough. */}
           {REVIEW_VARIANTS.map(v => (
             <div key={v.key}>
-              <div className="rf-group-label" style={{ marginTop: 18 }}>{v.label}</div>
-              <div className="rf-seg" role="radiogroup" aria-label={v.label}>
+              <div className="rf-group-label" style={{ marginTop: 12 }}>{v.label}</div>
+              <div className={'rf-seg' + ('stack' in v && v.stack ? ' rf-seg-wrap' : '')} role="radiogroup" aria-label={v.label}>
                 {v.options.map(o => (
                   <button
                     key={o.value}
@@ -159,21 +190,15 @@ export default function ReviewFrame({ children }: { children: ReactNode }) {
                     role="radio"
                     aria-checked={settings[v.key] === o.value}
                     className={'rf-seg-btn' + (settings[v.key] === o.value ? ' on' : '')}
-                    onClick={() => setReviewSetting(v.key, o.value)}
+                    onClick={() => { setReviewSetting(v.key, o.value); if (v.key === 'contractType') setOpen(false); }}
                   >
                     {o.label}
                   </button>
                 ))}
               </div>
-              <p className="rf-note rf-note-tight">{v.note[settings[v.key]]}</p>
             </div>
           ))}
 
-          <p className="rf-note">
-            {framed
-              ? `Showing the prototype at ${active.width} × ${active.height}, so the real mobile breakpoints run. The device opens on the page you were on; changing size restarts the flow from there.`
-              : 'Switch to Tablet or Phone to review the invoice at the width a client opens it on.'}
-          </p>
         </div>
       )}
 

@@ -20,20 +20,27 @@ import { useEffect, useState } from 'react';
  */
 
 export type ContractType = 'open-book' | 'fixed-price';
+export type ViewerRole = 'pm' | 'bookkeeper';
+export type AiEntry = 'cell' | 'compare' | 'view' | 'floating' | 'bar';
 export type CoLayout = 'inline' | 'ownGrid';
 export type HiddenLinesLayout = 'oneLine' | 'totals' | 'summary';
 
 export interface ReviewSettings {
   contractType: ContractType;
+  // Who is looking at the budget. Decides which three questions the assistant suggests.
+  viewerRole: ViewerRole;
+  // Which AI entry point the budget page shows.
+  aiEntry: AiEntry;
   coLayout: CoLayout;
   // How the client preview reads with "Hide line items" on.
   hiddenLinesLayout: HiddenLinesLayout;
 }
 
 const DEFAULTS: ReviewSettings = {
-  // Open book is the default because the fee row (ADO 291436) only exists
-  // there, and that is what this page is currently being reviewed for.
-  contractType: 'open-book',
+  // Fixed price is the first view; open book sits behind the Review panel's Contract toggle.
+  contractType: 'fixed-price',
+  viewerRole: 'pm',
+  aiEntry: 'cell',
   coLayout: 'inline',
   hiddenLinesLayout: 'oneLine',
 };
