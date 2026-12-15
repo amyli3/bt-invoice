@@ -169,8 +169,10 @@ export default function JobCostingBudgetOB() {
   // Ask AI: same docked assistant as the fixed price page, answering from the open book numbers.
   const [aiOpen, setAiOpen] = useState(false);
   const [scope, setScope] = useState<Scope>({ kind: 'job' });
+  // The page only goes blank when "all jobs" is picked in the job picker. Asking the chat across jobs leaves it alone.
+  const [pageAll, setPageAll] = useState(false);
   const scopeJobs = scope.kind === 'all' ? JOBS : scope.kind === 'pick' ? JOBS.filter(j => scope.ids.includes(j.id)) : null;
-  const switchJob = (id: string) => { setJobId(id); setScope({ kind: 'job' }); setManualHl([]); };
+  const switchJob = (id: string) => { setJobId(id); setScope({ kind: 'job' }); setPageAll(false); setManualHl([]); };
   // ── What the assistant knows about this job ──
   const keyOf = (l: Line) => l.code || l.name;
   const rowName = (l: Line) => `${l.code ? l.code + ' ' : ''}${l.name}`;
@@ -333,11 +335,11 @@ export default function JobCostingBudgetOB() {
   return (
     <div className={`jcb-shell ${aiOpen ? 'has-panel' : ''}`} style={{ '--jcb-nav-h': `${navH}px` } as React.CSSProperties}>
     <JobRail jobs={JOBS} currentId={jobId} overIds={OVER_IDS} open={railOpen} onToggle={() => setRailOpen(o => !o)} onSelect={switchJob}
-      allLabel={`All ${JOBS.length} open jobs`} allSelected={scope.kind === 'all'} onSelectAll={() => setScope({ kind: 'all' })} />
+      allLabel={`All ${JOBS.length} open jobs`} allSelected={pageAll} onSelectAll={() => { setScope({ kind: 'all' }); setPageAll(true); }} />
     <div className="ob-page">
       <div className="ob-header">
         <div>
-          <div className="ob-job">{scope.kind === 'all' ? `All ${JOBS.length} open jobs` : jobName}</div>
+          <div className="ob-job">{pageAll ? `All ${JOBS.length} open jobs` : jobName}</div>
           <h1 className="ob-title">Job Costing Budget</h1>
         </div>
         <div className="ob-header-right">
@@ -345,13 +347,13 @@ export default function JobCostingBudgetOB() {
           <button type="button" className="ob-icon-btn" aria-label="Share"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round"><path d="M12 15V3" /><polyline points="8 7 12 3 16 7" /><path d="M5 12v8h14v-8" /></svg></button>
           <button type="button" className="ob-icon-btn" aria-label="Home"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round"><path d="M4 11l8-7 8 7" /><path d="M6 10v10h12V10" /></svg></button>
           <button type="button" className="ba-ask-btn" onClick={() => { setAiOpen(o => !o); }} aria-pressed={aiOpen}>
-            <SparkIcon size={16} /> Ask AI
+            <SparkIcon size={16} /> Budget agent
           </button>
           <BdsButton displayType="primary" text="Add" icon={<BdsIcon name="plus" size={14} />} iconRight={<BdsIcon name="chevron-down" size={14} />} />
         </div>
       </div>
 
-      {scope.kind === 'all' ? (
+      {pageAll ? (
         <div className="jcb-empty">
           <h2 className="ob-title" style={{ fontSize: 20 }}>No job selected</h2>
           <p>Pick a single job to see its budget. The assistant can compare across all jobs.</p>

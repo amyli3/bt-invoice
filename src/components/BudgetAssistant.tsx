@@ -1,5 +1,5 @@
 import { useState, useRef, useEffect, useCallback, type ReactNode, type PointerEvent as RPointerEvent } from 'react';
-import { BdsIcon, BdsButton, BdsPill, BdsInput, BdsText } from '../bds';
+import { BdsBadge, BdsIcon, BdsButton, BdsPill, BdsText } from '../bds';
 import { useReviewSettings, type ViewerRole, type ContractType } from '../reviewSettings';
 
 /** A grid cell to highlight: `code` is a cost code or `cat:<Category>`; `col` is a column id (orig, rev, com, act, bv, proj, ctt, rvp). */
@@ -26,7 +26,7 @@ export function sumRows(items: { label: string; n: number }[], totalLabel: strin
 }
 
 export type AiReply = string | { text: string; highlights?: Highlight[]; scope?: string; jobs?: JobRef[]; actions?: AiAction[]; sections?: FactSection[]; hint?: string; why?: string; suggest?: string[]; calc?: Calc };
-export type AiMsg = { role: 'user' | 'ai' | 'divider'; text: string; hl?: Highlight[]; scope?: string; jobs?: JobRef[]; actions?: AiAction[]; sections?: FactSection[]; hint?: string; why?: string; suggest?: string[]; calc?: Calc; eq?: Calc; rating?: 'up' | 'down'; retry?: string };
+export type AiMsg = { role: 'user' | 'ai' | 'divider'; text: string; hl?: Highlight[]; scope?: string; jobs?: JobRef[]; actions?: AiAction[]; sections?: FactSection[]; hint?: string; why?: string; suggest?: string[]; calc?: Calc; eq?: Calc; rating?: 'up' | 'down'; fb?: { reason: string }; steps?: string[]; retry?: string };
 export type AiVariant = 'floating' | 'bar' | 'cell' | 'compare' | 'view';
 
 /** What the assistant is answering about. Defaults to the job open in the picker. */
@@ -70,6 +70,12 @@ export const SUGGESTIONS = [
 ];
 
 /** Scripted chat state. `answer` maps a question to a reply from the budget data. */
+/** What the agent says it is doing while it works. Shown live, then folded into a "Checked in N steps" summary. */
+const RUN_STEPS = ['Reading your budget', 'Checking budget growth for cost codes', 'Inspecting cost code estimates', 'Checking budget totals', 'Finishing budget answer'];
+const STEP_MS = 450;
+/** How many questions can wait while an answer runs. */
+export const MAX_QUEUED = 5;
+
 export function useBudgetChat(answer: (q: string) => AiReply, onShow?: () => void, ui: ChatUi = {}) {
   const [messages, setMessages] = useState<AiMsg[]>([]);
   const [busy, setBusy] = useState(false);
@@ -84,22 +90,51 @@ export function useBudgetChat(answer: (q: string) => AiReply, onShow?: () => voi
     window.setTimeout(() => {
       if (e !== epoch.current) return;
       const r = ansRef.current(text);
-      setMessages(m => [...m, typeof r === 'string' ? { role: 'ai', text: r } : { role: 'ai', text: r.text, hl: r.highlights, scope: r.scope, jobs: r.jobs, actions: r.actions, sections: r.sections, hint: r.hint, why: r.why, suggest: r.suggest, calc: r.calc }]);
+      setMessages(m => [...m, typeof r === 'string' ? { role: 'ai', text: r, steps: RUN_STEPS } : { role: 'ai', steps: RUN_STEPS, text: r.text, hl: r.highlights, scope: r.scope, jobs: r.jobs, actions: r.actions, sections: r.sections, hint: r.hint, why: r.why, suggest: r.suggest, calc: r.calc }]);
       setBusy(false);
     }, delay);
   }, []);
-  const send = useCallback((q: string) => {
-    const text = q.trim();
-    if (!text) return;
+  const ask = useCallback((text: string) => {
     lastQ.current = text;
     setMessages(m => [...m, { role: 'user', text }]);
     // Demo hook: "take your time" stalls the reply for 15s so Stop and the slow note can be shown.
-    start(text, /take your time/i.test(text) ? 15000 : 700);
+    start(text, /take your time/i.test(text) ? 15000 : STEP_MS * RUN_STEPS.length);
   }, [start]);
+  // Questions asked while an answer runs wait here, oldest first, and send one at a time (BTNet PR 124037).
+  const [queue, setQueue] = useState<string[]>([]);
+  const busyRef = useRef(false);
+  busyRef.current = busy;
+  const send = useCallback((q: string) => {
+    const text = q.trim();
+    if (!text) return;
+    if (busyRef.current) { setQueue(qs => qs.length >= MAX_QUEUED ? qs : [...qs, text]); return; }
+    ask(text);
+  }, [ask]);
+  // When an answer ends, or is stopped, the oldest queued question sends as its own turn.
+  useEffect(() => {
+    if (busy || queue.length === 0) return;
+    const [next, ...rest] = queue;
+    setQueue(rest);
+    ask(next);
+  }, [busy, queue, ask]);
+  // Text handed back to the message box: a queued question opened to edit, or the queue when the chat is left.
+  const [draftIn, setDraftIn] = useState<{ text: string; n: number } | null>(null);
+  const handBack = useCallback((texts: string[]) => { if (texts.length) setDraftIn(d => ({ text: texts.join('\n'), n: (d?.n ?? 0) + 1 })); }, []);
+  const unqueue = useCallback((i: number) => setQueue(qs => qs.filter((_, j) => j !== i)), []);
+  const queueRef = useRef(queue);
+  queueRef.current = queue;
+  const editQueued = useCallback((i: number) => {
+    const qs = queueRef.current;
+    if (qs[i] === undefined) return;
+    handBack([qs[i]]);
+    setQueue(qs.filter((_, j) => j !== i));
+  }, [handBack]);
+  // Leaving the chat ends the queue; what was waiting goes back in the box so it isn't lost.
+  const dropQueue = useCallback(() => { handBack(queueRef.current); setQueue([]); }, [handBack]);
   // After Stop: drops the "Stopped" line and answers the same question again, without a stall.
   const retry = useCallback((text: string) => {
     setMessages(m => m[m.length - 1]?.retry ? m.slice(0, -1) : m);
-    start(text, 700);
+    start(text, STEP_MS * RUN_STEPS.length);
   }, [start]);
   // Seconds the current reply has been pending, so the thread can show a count-up.
   const [elapsed, setElapsed] = useState(0);
@@ -109,25 +144,14 @@ export function useBudgetChat(answer: (q: string) => AiReply, onShow?: () => voi
     const t = window.setInterval(() => setElapsed(Math.floor((Date.now() - t0) / 1000)), 500);
     return () => window.clearInterval(t);
   }, [busy]);
-  // The "How it's calculated" chip: posts the question as the builder, then answers with the explanation.
-  const explain = useCallback((calc: Calc) => {
-    const e = epoch.current;
-    lastQ.current = null;
-    setMessages(m => [...m, { role: 'user', text: 'How is this calculated?' }]);
-    setBusy(true);
-    window.setTimeout(() => {
-      if (e !== epoch.current) return;
-      setMessages(m => [...m, { role: 'ai', text: 'Here is the math.', eq: calc }]);
-      setBusy(false);
-    }, 600);
-  }, []);
-  const rate = useCallback((i: number, v: 'up' | 'down') => setMessages(m => m.map((x, j) => j === i ? { ...x, rating: x.rating === v ? undefined : v } : x)), []);
+  const rate = useCallback((i: number, v: 'up' | 'down') => setMessages(m => m.map((x, j) => j === i ? { ...x, rating: x.rating === v ? undefined : v, fb: undefined } : x)), []);
+  const feedback = useCallback((i: number, fb: AiMsg['fb']) => setMessages(m => m.map((x, j) => j === i ? { ...x, fb } : x)), []);
   // Cancels a pending reply. The late answer is dropped, and the thread says so.
   const stop = useCallback(() => { epoch.current++; setBusy(false); setMessages(m => [...m, { role: 'divider', text: 'Stopped', retry: lastQ.current ?? undefined }]); }, []);
-  const reset = useCallback(() => { epoch.current++; setBusy(false); setMessages([]); }, []);
-  const load = useCallback((msgs: AiMsg[]) => { epoch.current++; setBusy(false); setMessages(msgs); }, []);
+  const reset = useCallback(() => { dropQueue(); epoch.current++; setBusy(false); setMessages([]); }, [dropQueue]);
+  const load = useCallback((msgs: AiMsg[]) => { dropQueue(); epoch.current++; setBusy(false); setMessages(msgs); }, [dropQueue]);
   const addDivider = useCallback((text: string) => setMessages(m => [...m, { role: 'divider', text }]), []);
-  return { messages, busy, send, explain, rate, stop, retry, elapsed, reset, load, addDivider, show: onShow, ...ui };
+  return { messages, busy, send, rate, feedback, stop, retry, elapsed, reset, load, addDivider, queue, unqueue, editQueued, draftIn, show: onShow, ...ui };
 }
 
 type Chat = ReturnType<typeof useBudgetChat>;
@@ -153,19 +177,68 @@ export function Sections({ sections }: { sections?: FactSection[] }) {
   );
 }
 
-/** Worked equations: operator column, label, right-aligned number, result underlined. */
+/** One formula per equation, in words: terms on the left, the result on the right. A second equation starts with "Then". */
 function Equations({ eq }: { eq: Calc }) {
   return (
-    <div className="ba-eq">
-      {eq.map((rows, i) => (
-        <div key={i} className="ba-eq-sec">
-          {rows.map((r, j) => (
-            <div key={j} className={`ba-eq-row ${r.strong ? 'is-result' : ''}`}>
-              <span className="ba-eq-op">{r.op ?? ''}</span><span>{r.label}</span><b>{r.value}</b>
-            </div>
-          ))}
-        </div>
-      ))}
+    <div className="ba-formulas">
+      {eq.map((rows, i) => {
+        const res = rows.find(r => r.strong) ?? rows[rows.length - 1];
+        const terms = rows.filter(r => r !== res);
+        // A plain list of cost codes or jobs adding up to a total reads as "Cost code + Cost code + … = Total".
+        const isList = terms.length >= 2 && terms.slice(1).every(t => t.op === '+') && /over budget$|^Left to invoice$/.test(res.label) && res.label !== 'Over budget by';
+        const left = isList
+          ? `${res.label === 'Left to invoice' ? 'Job' : 'Cost code'} + ${res.label === 'Left to invoice' ? 'Job' : 'Cost code'} + …`
+          : terms.map((t, j) => (j ? `${t.op || '+'} ` : '') + t.label).join(' ');
+        return <div key={i} className="ba-formula">{i > 0 && 'Then '}{left} = <b>{res.label}</b></div>;
+      })}
+    </div>
+  );
+}
+
+/** The math behind an answer, folded by default (shadcn Reasoning pattern: trigger with a chevron, content under a left rule). */
+function Calculation({ calc }: { calc: Calc }) {
+  const [open, setOpen] = useState(false);
+  // Only ratios earn a formula. Sums and differences are already readable in the table above the answer.
+  const ratios = calc.filter(rows => rows.some(r => r.op === '÷'));
+  if (!ratios.length) return null;
+  return (
+    <div className="ba-cot ba-calc">
+      <button type="button" aria-expanded={open} onClick={() => setOpen(o => !o)}>
+        How it's calculated
+        <span className="ba-cot-caret ba-calc-caret" data-open={open}><BdsIcon name="chevron-down" size={14} /></span>
+      </button>
+      {open && <div className="ba-calc-body"><Equations eq={ratios} /></div>}
+    </div>
+  );
+}
+
+/** Folded summary of the steps the agent took, above its answer. Click to see them. */
+function ChainOfThought({ steps }: { steps: string[] }) {
+  const [open, setOpen] = useState(false);
+  return (
+    <div className="ba-cot">
+      <button type="button" aria-expanded={open} onClick={() => setOpen(o => !o)}>
+        <span className="ba-cot-caret" data-open={open}><BdsIcon name="chevron-right" size={14} /></span>
+        Checked in {steps.length} steps
+      </button>
+      {open && <ul>{steps.map(x => <li key={x}><CheckIcon />{x}</li>)}</ul>}
+    </div>
+  );
+}
+
+/** Live version while the agent works: steps appear one by one, finished ones get a check. */
+function BusyChain({ slow }: { slow: number }) {
+  const [n, setN] = useState(1);
+  useEffect(() => {
+    const t = window.setInterval(() => setN(v => Math.min(v + 1, RUN_STEPS.length)), STEP_MS);
+    return () => window.clearInterval(t);
+  }, []);
+  return (
+    <div className="ba-cot is-live" role="status" aria-live="polite">
+      <div className="ba-cot-head">Thinking{slow >= 5 && <span className="ba-slow">Taking longer than usual · {slow}s</span>}</div>
+      <ul>
+        {RUN_STEPS.slice(0, n).map((x, i) => <li key={x} className={i === n - 1 && n < RUN_STEPS.length ? 'is-now' : ''}>{i === n - 1 && n < RUN_STEPS.length ? <span className="ba-cot-dot" /> : <CheckIcon />}{x}</li>)}
+      </ul>
     </div>
   );
 }
@@ -183,14 +256,14 @@ function Msg({ m, i, chat, isLast }: { m: AiMsg; i: number; chat: Chat; isLast: 
   if (m.role === 'user') return (
     <div className="ba-row-user">
       <div className="ba-msg ba-msg-user">{m.text}</div>
-      <div className="ba-rate"><CopyButton m={m} /></div>
     </div>
   );
   return (
     <div className={`ba-msg ba-msg-${m.role}`}>
+      {m.role === 'ai' && m.steps && <ChainOfThought steps={m.steps} />}
       {m.role === 'ai' ? <div className={m.sections?.length || m.jobs?.length ? 'ba-lead' : ''}>{m.text}</div> : m.text}
       <Sections sections={m.sections} />
-      {m.eq && <Equations eq={m.eq} />}
+      {m.calc && <Calculation calc={m.calc} />}
       {m.why && <div className="ba-why"><div className="ba-why-title">Why it went over</div><p>{m.why}</p></div>}
       {m.suggest && m.suggest.length > 0 && (
         <div className="ba-suggest">
@@ -214,51 +287,37 @@ function Msg({ m, i, chat, isLast }: { m: AiMsg; i: number; chat: Chat; isLast: 
           {isLast && chat.show && chat.hlDismissedAt === chat.messages.length && <BdsButton displayType="tertiary" text="Show me" onClick={chat.show} />}
         </div>
       )}
-      {isLast && ((m.actions && m.actions.length > 0) || (m.calc && !chat.busy)) && (
+      {isLast && ((m.actions && m.actions.length > 0) || false) && (
         <div className="ba-actions">
-          {m.calc && !chat.busy && <BdsButton displayType="secondary" text="How it's calculated" onClick={() => chat.explain(m.calc!)} />}
           {m.actions?.map(a => <BdsButton key={a.label} displayType="secondary" text={a.label} onClick={a.run} />)}
         </div>
       )}
       {m.role === 'ai' && !(isLast && chat.busy) && (
         <div className={'ba-rate' + (m.rating ? ' is-set' : '')} role="group" aria-label="Rate this answer">
-          <CopyButton m={m} />
-          <button type="button" className={m.rating === 'up' ? 'is-on' : ''} aria-pressed={m.rating === 'up'} aria-label="Helpful" title="Helpful" onClick={() => chat.rate(i, 'up')}><ThumbIcon /></button>
-          <button type="button" className={'is-down' + (m.rating === 'down' ? ' is-on' : '')} aria-pressed={m.rating === 'down'} aria-label="Not helpful" title="Not helpful" onClick={() => chat.rate(i, 'down')}><ThumbIcon /></button>
-          {m.rating && <span className="ba-rate-note">Thanks for the feedback</span>}
+          <button type="button" className={m.rating === 'up' ? 'is-on' : ''} aria-pressed={m.rating === 'up'} aria-label="Good response" title="Good response" onClick={() => chat.rate(i, 'up')}><ThumbIcon /></button>
+          <button type="button" className={'is-down' + (m.rating === 'down' ? ' is-on' : '')} aria-pressed={m.rating === 'down'} aria-label="Bad response" title="Bad response" onClick={() => chat.rate(i, 'down')}><ThumbIcon /></button>
+          {m.rating === 'up' && <span className="ba-rate-note" role="status">Thanks, your feedback was captured.</span>}
         </div>
       )}
+      {m.role === 'ai' && m.rating === 'down' && !(isLast && chat.busy) && <DownReasons m={m} onChange={(fb) => chat.feedback(i, fb)} />}
     </div>
   );
 }
 
-/** Plain-text version of a reply, so it pastes cleanly into an email or note. */
-function replyText(m: AiMsg): string {
-  const out: string[] = [m.text];
-  m.sections?.forEach(sec => { out.push([sec.title, ...sec.rows.map(r => `${r.label}: ${r.value}`)].filter(Boolean).join('\n')); });
-  m.eq?.forEach(rows => out.push(rows.map(r => `${r.op ? r.op + ' ' : ''}${r.label}: ${r.value}`).join('\n')));
-  if (m.why) out.push(`Why it went over: ${m.why}`);
-  if (m.suggest?.length) out.push(['Suggested next steps', ...m.suggest.map(x => `- ${x}`)].join('\n'));
-  if (m.jobs?.length) out.push(m.jobs.map(j => `${j.name}: ${j.value}`).join('\n'));
-  return out.join('\n\n');
+const DOWN_REASONS = ['Wrong numbers', 'Wrong job or cost code', "Didn't answer my question", 'Hard to follow', 'Other'];
+
+/** Follow-up under a thumbs-down answer: pick one reason, then the reasons give way to a captured line. */
+function DownReasons({ m, onChange }: { m: AiMsg; onChange: (fb: AiMsg['fb']) => void }) {
+  if (m.fb?.reason) return <div className="ba-dn-done" role="status">Thanks, your feedback was captured.</div>;
+  return (
+    <div className="ba-dn" role="group" aria-label="What was wrong with this response">
+      {DOWN_REASONS.map(r => <button key={r} type="button" className="ba-dn-chip" onClick={() => onChange({ reason: r })}>{r}</button>)}
+    </div>
+  );
 }
 
-function CopyIcon() {
-  return <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden><rect x="9" y="9" width="11" height="11" rx="2" /><path d="M5 15V6a2 2 0 0 1 2-2h9" /></svg>;
-}
 function CheckIcon() {
   return <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden><path d="M5 12.5l4.5 4.5L19 7.5" /></svg>;
-}
-
-function CopyButton({ m }: { m: AiMsg }) {
-  const [done, setDone] = useState(false);
-  const copy = () => {
-    const text = replyText(m);
-    const finish = () => { setDone(true); window.setTimeout(() => setDone(false), 1500); };
-    if (navigator.clipboard?.writeText) navigator.clipboard.writeText(text).then(finish, finish);
-    else finish();
-  };
-  return <button type="button" aria-label={done ? 'Copied' : 'Copy answer'} title={done ? 'Copied' : 'Copy answer'} onClick={copy}>{done ? <CheckIcon /> : <CopyIcon />}</button>;
 }
 
 function ThumbIcon() {
@@ -267,15 +326,15 @@ function ThumbIcon() {
 
 function SparkIcon({ size = 16 }: { size?: number }) {
   return (
-    <svg width={size} height={size} viewBox="0 0 24 24" fill="currentColor" aria-hidden>
-      <path d="M12 2l1.9 5.6L19.5 9.5l-5.6 1.9L12 17l-1.9-5.6L4.5 9.5l5.6-1.9L12 2zM19 15l.9 2.6 2.6.9-2.6.9L19 22l-.9-2.6-2.6-.9 2.6-.9L19 15z" />
+    <svg width={size} height={size} viewBox="0 0 32 32" fill="currentColor" aria-hidden>
+      <path d="M23.3505 16.4687L17.571 14.333L15.442 8.54904C15.316 8.20653 15.0879 7.91095 14.7885 7.70215C14.4892 7.49336 14.133 7.38141 13.768 7.38141C13.403 7.38141 13.0469 7.49336 12.7475 7.70215C12.4482 7.91095 12.2201 8.20653 12.094 8.54904L9.95161 14.333L4.16763 16.462C3.82513 16.588 3.52954 16.8161 3.32074 17.1155C3.11195 17.4148 3 17.771 3 18.136C3 18.5009 3.11195 18.8571 3.32074 19.1565C3.52954 19.4558 3.82513 19.6839 4.16763 19.81L9.95161 21.9524L12.0806 27.7364C12.2066 28.0789 12.4347 28.3745 12.7341 28.5833C13.0334 28.792 13.3896 28.904 13.7546 28.904C14.1195 28.904 14.4757 28.792 14.7751 28.5833C15.0744 28.3745 15.3025 28.0789 15.4286 27.7364L17.571 21.9524L23.355 19.8234C23.6975 19.6974 23.993 19.4693 24.2018 19.1699C24.4106 18.8706 24.5226 18.5144 24.5226 18.1494C24.5226 17.7845 24.4106 17.4283 24.2018 17.1289C23.993 16.8296 23.6975 16.6015 23.355 16.4754L23.3505 16.4687ZM16.5625 20.4083C16.4408 20.4532 16.3304 20.5239 16.2387 20.6156C16.147 20.7073 16.0763 20.8178 16.0314 20.9395L13.7613 27.0898L11.4957 20.9439C11.4509 20.821 11.3797 20.7093 11.2872 20.6168C11.1947 20.5243 11.083 20.4531 10.9601 20.4083L4.81415 18.1427L10.9601 15.8771C11.083 15.8323 11.1947 15.7611 11.2872 15.6686C11.3797 15.5761 11.4509 15.4644 11.4957 15.3415L13.7613 9.19556L16.0269 15.3415C16.0718 15.4631 16.1425 15.5736 16.2342 15.6653C16.3259 15.757 16.4364 15.8277 16.558 15.8726L22.7084 18.1427L16.5625 20.4083ZM17.3469 6.48957C17.3469 6.25183 17.4413 6.02383 17.6094 5.85572C17.7775 5.68762 18.0055 5.59318 18.2433 5.59318H20.0361V3.80039C20.0361 3.56265 20.1305 3.33465 20.2986 3.16654C20.4667 2.99843 20.6947 2.90399 20.9324 2.90399C21.1702 2.90399 21.3982 2.99843 21.5663 3.16654C21.7344 3.33465 21.8288 3.56265 21.8288 3.80039V5.59318H23.6216C23.8594 5.59318 24.0874 5.68762 24.2555 5.85572C24.4236 6.02383 24.518 6.25183 24.518 6.48957C24.518 6.72731 24.4236 6.95531 24.2555 7.12342C24.0874 7.29152 23.8594 7.38596 23.6216 7.38596H21.8288V9.17875C21.8288 9.41649 21.7344 9.64449 21.5663 9.8126C21.3982 9.98071 21.1702 10.0751 20.9324 10.0751C20.6947 10.0751 20.4667 9.98071 20.2986 9.8126C20.1305 9.64449 20.0361 9.41649 20.0361 9.17875V7.38596H18.2433C18.0055 7.38596 17.7775 7.29152 17.6094 7.12342C17.4413 6.95531 17.3469 6.72731 17.3469 6.48957ZM29 11.8679C29 12.1057 28.9056 12.3337 28.7375 12.5018C28.5693 12.6699 28.3413 12.7643 28.1036 12.7643H27.2072V13.6607C27.2072 13.8985 27.1128 14.1265 26.9447 14.2946C26.7766 14.4627 26.5486 14.5571 26.3108 14.5571C26.0731 14.5571 25.8451 14.4627 25.677 14.2946C25.5089 14.1265 25.4144 13.8985 25.4144 13.6607V12.7643H24.518C24.2803 12.7643 24.0523 12.6699 23.8842 12.5018C23.7161 12.3337 23.6216 12.1057 23.6216 11.8679C23.6216 11.6302 23.7161 11.4022 23.8842 11.2341C24.0523 11.066 24.2803 10.9715 24.518 10.9715H25.4144V10.0751C25.4144 9.83741 25.5089 9.60941 25.677 9.4413C25.8451 9.2732 26.0731 9.17875 26.3108 9.17875C26.5486 9.17875 26.7766 9.2732 26.9447 9.4413C27.1128 9.60941 27.2072 9.83741 27.2072 10.0751V10.9715H28.1036C28.3413 10.9715 28.5693 11.066 28.7375 11.2341C28.9056 11.4022 29 11.6302 29 11.8679Z" />
     </svg>
   );
 }
 export { SparkIcon };
 
 const ClockIcon = () => (
-  <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden><circle cx="12" cy="12" r="9" /><polyline points="12 7 12 12 15.5 14" /></svg>
+  <svg width="16" height="16" viewBox="0 0 32 32" fill="currentColor" aria-hidden><path fillRule="evenodd" clipRule="evenodd" d="M24.4852 24.4853C29.1714 19.799 29.1714 12.201 24.4852 7.51472C19.7989 2.82843 12.2009 2.82843 7.5146 7.51472L4.978 10.05L4.979 7.4645L4.97228 7.34788C4.91451 6.85054 4.49184 6.4645 3.979 6.4645C3.42672 6.4645 2.979 6.91222 2.979 7.4645V12.4645L2.98573 12.5811L2.99448 12.64L3.02163 12.7538L3.04832 12.8308L3.1058 12.9522L3.16553 13.0462C3.19702 13.0902 3.23249 13.1321 3.27196 13.1716L3.36204 13.2515L3.39081 13.2733L3.51076 13.3483L3.60085 13.3905L3.66996 13.4157L3.78643 13.4458L3.90068 13.4615L8.979 13.4645L9.09562 13.4578C9.59296 13.4 9.979 12.9773 9.979 12.4645L9.97228 12.3479C9.91451 11.8505 9.49184 11.4645 8.979 11.4645L6.393 11.464L8.92881 8.92893L9.1442 8.71979C13.0635 5.02498 19.2367 5.09469 23.0709 8.92893C26.9762 12.8342 26.9762 19.1658 23.0709 23.0711C19.1657 26.9763 12.8341 26.9763 8.92881 23.0711C8.53829 22.6805 7.90512 22.6805 7.5146 23.0711C7.12407 23.4616 7.12407 24.0948 7.5146 24.4853C12.2009 29.1716 19.7989 29.1716 24.4852 24.4853ZM16.9932 9.88338C16.9354 9.38604 16.5127 9 15.9999 9C15.4476 9 14.9999 9.44772 14.9999 10L14.9999 16.0203L15.0066 16.1166L15.0187 16.1939L15.0374 16.2716L15.0728 16.3751L15.1069 16.4504L15.1488 16.5254L15.2137 16.6181L15.3055 16.7199L15.3744 16.7803L15.4505 16.8357L20.696 19.866L20.8004 19.9185C21.26 20.1172 21.8056 19.9441 22.0621 19.5C22.3382 19.0217 22.1743 18.4101 21.696 18.134L16.999 15.422L16.9999 10L16.9932 9.88338Z" /></svg>
 );
 
 /** Read-only label for what the assistant is answering about. The job picker is the only control, so the chat and the page never disagree. */
@@ -325,9 +384,16 @@ export function ScopeChip({ scope, jobs, currentName, currentId, onChange }: { s
   );
 }
 
-function Composer({ onSend, onStop, busy, placeholder }: { onSend: (q: string) => void; onStop: () => void; busy: boolean; placeholder: string }) {
+function Composer({ onSend, onStop, busy, placeholder, compact, queueFull = false, draftIn }: { onSend: (q: string) => void; onStop: () => void; busy: boolean; placeholder: string; compact?: boolean; queueFull?: boolean; draftIn?: { text: string; n: number } | null }) {
   const [v, setV] = useState('');
-  const submit = () => { if (v.trim() && !busy) { onSend(v); setV(''); } };
+  // While an answer runs, Send queues the question; only a full queue holds it back.
+  const submit = () => { if (v.trim() && !(busy && queueFull)) { onSend(v); setV(''); } };
+  // A queued question opened to edit, or the queue handed back on leaving, lands after what's typed.
+  useEffect(() => {
+    if (!draftIn) return;
+    setV(cur => (cur.trim() ? cur.trimEnd() + '\n' : '') + draftIn.text);
+    ta.current?.focus();
+  }, [draftIn]);
   const [listening, setListening] = useState(false);
   const [micErr, setMicErr] = useState('');
   const rec = useRef<any>(null);
@@ -347,21 +413,69 @@ function Composer({ onSend, onStop, busy, placeholder }: { onSend: (q: string) =
     rec.current = r; setListening(true);
     try { r.start(); } catch { setListening(false); }
   };
+  const ta = useRef<HTMLTextAreaElement>(null);
+  /* Grow with the text up to six lines, then scroll. */
+  useEffect(() => {
+    const el = ta.current; if (!el) return;
+    el.style.height = 'auto'; el.style.height = Math.min(el.scrollHeight, 144) + 'px';
+  }, [v]);
+  const micBtn = (
+    <button type="button" className={'ba-pi-btn ba-mic' + (listening ? ' is-on' : '')} aria-label={listening ? 'Stop voice input' : 'Voice input'} aria-pressed={listening} title={listening ? 'Stop listening' : 'Speak your question'} onClick={mic}><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden><rect x="9" y="3" width="6" height="11" rx="3" /><path d="M5 11a7 7 0 0 0 14 0M12 18v3" /></svg></button>
+  );
+  // Send shows while there is text to queue; Stop shows when the box is empty or the queue is full.
+  const submitBtn = busy && (!v.trim() || queueFull)
+    ? <button type="button" className="ba-pi-submit ba-stop" aria-label="Stop" title="Stop" onClick={onStop}><svg width="12" height="12" viewBox="0 0 12 12" aria-hidden><rect x="1" y="1" width="10" height="10" rx="2" fill="currentColor" /></svg></button>
+    : <button type="button" className="ba-pi-submit" aria-label="Send" onClick={submit} disabled={!v.trim()}><BdsIcon name="arrow-up" size={14} /></button>;
   return (
-    <div className="ba-composer">
-      <BdsInput
+    <form className={'ba-pi' + (compact ? ' ba-pi-compact' : '')} onSubmit={(e) => { e.preventDefault(); submit(); }}>
+      <textarea
+        ref={ta}
         id="ba-composer-input"
+        className="ba-pi-text"
+        rows={compact ? 1 : 2}
         value={v}
-        onChange={(_id, val) => setV(val)}
-        onKeyDown={(e) => { if (e.key === 'Enter') submit(); }}
+        onChange={(e) => setV(e.target.value)}
+        onKeyDown={(e) => { if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) { e.preventDefault(); submit(); } }}
         placeholder={listening ? 'Listening…' : micErr || placeholder}
-        aria-label="Ask the budget assistant"
+        aria-label="Ask the budget agent"
       />
-      {!busy && <button type="button" className={'ba-mic' + (listening ? ' is-on' : '')} aria-label={listening ? 'Stop voice input' : 'Voice input'} aria-pressed={listening} title={listening ? 'Stop listening' : 'Speak your question'} onClick={mic}><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden><rect x="9" y="3" width="6" height="11" rx="3" /><path d="M5 11a7 7 0 0 0 14 0M12 18v3" /></svg></button>}
-      {busy
-        ? <button type="button" className="ba-stop" aria-label="Stop" title="Stop" onClick={onStop}><svg width="12" height="12" viewBox="0 0 12 12" aria-hidden><rect x="1" y="1" width="10" height="10" rx="2" fill="currentColor" /></svg></button>
-        : <BdsButton className="ba-send" displayType="primary" ariaLabel="Send" icon={<BdsIcon name="arrow-up" size={14} />} onClick={submit} disabled={!v.trim()} />}
-    </div>
+      <div className="ba-pi-bar">
+        <div className="ba-pi-tools">{micBtn}</div>
+        {submitBtn}
+      </div>
+    </form>
+  );
+}
+
+/**
+ * Questions waiting while an answer runs, above the message box, oldest first. One "Up next" label
+ * for the group instead of a "Queued" tag on every row; the limit shows in that same row.
+ */
+function QueueList({ chat }: { chat: Chat }) {
+  const n = chat.queue.length;
+  const [said, setSaid] = useState('');
+  const prev = useRef(0);
+  useEffect(() => { setSaid(n > prev.current ? `Question queued. ${n} in the queue.` : ''); prev.current = n; }, [n]);
+  return (
+    <>
+      <div className="ba-sr" role="status">{said}</div>
+      {n > 0 && (
+        <div className="ba-queue">
+          <div className="ba-queue-head">
+            <span>Up next</span>
+            {n >= MAX_QUEUED && <span>{n} of {MAX_QUEUED}<span className="ba-sr">. You can queue up to {MAX_QUEUED} questions.</span></span>}
+          </div>
+          <ul className="ba-queue-list" aria-label="Up next">
+            {chat.queue.map((q, i) => (
+              <li key={i + q} className="ba-queue-row">
+                <button type="button" className="ba-queue-text" title={q} aria-label={`Edit queued question: ${q}`} onClick={() => chat.editQueued(i)}>{q}</button>
+                <button type="button" className="ba-x ba-queue-x" aria-label={`Remove queued question: ${q}`} title="Remove" onClick={() => chat.unqueue(i)}><BdsIcon name="x" size={14} /></button>
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
+    </>
   );
 }
 
@@ -375,12 +489,15 @@ function ScopeRow({ chat, className = '' }: { chat: Chat; className?: string }) 
 function ChatHead({ chat, onClose, closeIcon, closeLabel, view, setView }: { chat: Chat; onClose: () => void; closeIcon: ReactNode; closeLabel: string; view: 'chat' | 'history'; setView: (v: 'chat' | 'history') => void }) {
   return (
     <header className="ba-head">
+      {view === 'history' && (
+        <BdsButton displayType="tertiary" ariaLabel="Back to chat" icon={<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden><path d="M19 12H5" /><path d="M12 19l-7-7 7-7" /></svg>} onClick={() => setView('chat')} />
+      )}
       <div className="ba-head-main">
-        <BdsText as="div" size="heavy-lg" className="ba-title">{view === 'history' ? 'Chat history' : 'Budget assistant'}</BdsText>
+        <BdsText as="div" size="heavy-lg" className="ba-title">{view === 'history' ? 'Chat history' : <>Budget agent <BdsBadge text="Beta" displayType="info" /></>}</BdsText>
         {view === 'chat' && chat.leading && <div className="ba-head-scope">{chat.leading}</div>}
       </div>
       <div className="ba-head-actions">
-        <BdsButton displayType="tertiary" ariaLabel="New chat" icon={<BdsIcon name="plus" size={16} />} onClick={() => { chat.history?.newChat(); setView('chat'); }} />
+        <BdsButton displayType="tertiary" ariaLabel="New chat" icon={<BdsIcon name="edit" size={16} />} onClick={() => { chat.history?.newChat(); setView('chat'); }} />
         <BdsButton displayType="tertiary" ariaLabel="Chat history" selected={view === 'history'} icon={<ClockIcon />} onClick={() => setView(view === 'history' ? 'chat' : 'history')} />
         <BdsButton displayType="tertiary" ariaLabel={closeLabel} icon={closeIcon} onClick={onClose} />
       </div>
@@ -390,24 +507,19 @@ function ChatHead({ chat, onClose, closeIcon, closeLabel, view, setView }: { cha
 
 function HistoryView({ chat, onOpen }: { chat: Chat; onOpen: () => void }) {
   const h = chat.history;
-  const [q, setQ] = useState('');
   const [all, setAll] = useState(false);
   if (!h) return null;
   const mine = h.threads.filter(t => t.jobId === h.currentJobId || t.jobId === '*');
-  const list = (all ? h.threads : mine).filter(t => t.title.toLowerCase().includes(q.trim().toLowerCase()));
+  const list = all ? h.threads : mine;
   return (
     <div className="ba-history">
-      <label className="ba-hist-search">
-        <BdsIcon name="search" size={14} />
-        <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search chats" aria-label="Search chats" />
-      </label>
       <div className="ba-scope" role="tablist">
         <button type="button" role="tab" aria-selected={!all} className={!all ? 'is-on' : ''} onClick={() => setAll(false)}>This job ({mine.length})</button>
         <button type="button" role="tab" aria-selected={all} className={all ? 'is-on' : ''} onClick={() => setAll(true)}>All chats ({h.threads.length})</button>
       </div>
       {list.length === 0 ? (
         <div className="ba-hist-empty">
-          {q ? 'No chats match that search.' : 'No chats for this job yet.'}
+          No chats for this job yet.
           {!all && h.threads.length > 0 && <button type="button" className="ba-link" onClick={() => setAll(true)}>Show all chats</button>}
         </div>
       ) : (
@@ -436,7 +548,7 @@ function ChatBody({ chat, view, setView, send, endRef }: { chat: Chat; view: 'ch
   if (chat.messages.length === 0) {
     return (
       <div className="ba-empty">
-        <BdsText as="div" size="heavy-lg" className="ba-empty-title">Ask about this budget</BdsText>
+        <BdsText as="div" size="heavy-sm" className="ba-empty-label">Ask me about:</BdsText>
         <div className="ba-chips">
           {suggestionsFor(role, contractType).map(s => <BdsPill key={s} text={s} onClick={() => send(s)} />)}
         </div>
@@ -446,7 +558,7 @@ function ChatBody({ chat, view, setView, send, endRef }: { chat: Chat; view: 'ch
   return (
     <div className="ba-thread">
       {chat.messages.map((m, i) => <Msg key={i} m={m} i={i} chat={chat} isLast={i === chat.messages.length - 1} />)}
-      {chat.busy && <div className="ba-msg ba-msg-ai ba-typing"><i /><i /><i />{chat.elapsed >= 2 && <span className="ba-slow">{chat.elapsed >= 5 ? 'Taking longer than usual' : 'Thinking'} · {chat.elapsed}s</span>}</div>}
+      {chat.busy && <div className="ba-msg ba-msg-ai"><BusyChain slow={chat.elapsed} /></div>}
       <div ref={endRef} />
     </div>
   );
@@ -478,15 +590,16 @@ export function ChatSurface({ chat, onClose, mode }: { chat: Chat; onClose: () =
   useEffect(() => { endRef.current?.scrollIntoView({ block: 'end' }); }, [chat.messages, chat.busy, view]);
   const send = (q: string) => { setView('chat'); chat.send(q); };
   return (
-    <aside className={`ba-surface ba-${mode}`} aria-label="Budget assistant">
+    <aside className={`ba-surface ba-${mode}`} aria-label="Budget agent">
       {mode === 'panel' && <PanelResizer />}
       <ChatHead chat={chat} onClose={onClose} closeIcon={<BdsIcon name="x" size={16} />} closeLabel="Close" view={view} setView={setView} />
       <div className="ba-body">
         <ChatBody chat={chat} view={view} setView={setView} send={send} endRef={endRef} />
       </div>
       <div className="ba-foot">
-        <Composer onSend={send} onStop={chat.stop} busy={chat.busy} placeholder="Ask about costs, profit, invoicing…" />
-        <BdsText as="div" size="normal-sm" className="ba-disclaimer">Agent is powered by AI. Verify any generated numbers and data.</BdsText>
+        <QueueList chat={chat} />
+        <Composer onSend={send} onStop={chat.stop} busy={chat.busy} placeholder="Ask about this budget" queueFull={chat.queue.length >= MAX_QUEUED} draftIn={chat.draftIn} />
+        <BdsText as="div" size="normal-sm" className="ba-disclaimer">Powered by AI. Check figures before you act.</BdsText>
       </div>
     </aside>
   );
@@ -494,8 +607,8 @@ export function ChatSurface({ chat, onClose, mode }: { chat: Chat; onClose: () =
 
 export function FloatingLauncher({ onClick }: { onClick: () => void }) {
   return (
-    <button type="button" className="ba-launcher" onClick={onClick} aria-label="Open budget assistant">
-      <SparkIcon size={20} /> Ask AI
+    <button type="button" className="ba-launcher" onClick={onClick} aria-label="Open budget agent">
+      <SparkIcon size={20} /> Budget agent
     </button>
   );
 }
@@ -509,7 +622,7 @@ export function FloatingBar({ chat, setOpen }: { chat: Chat; open?: boolean; set
       <ScopeRow chat={chat} className="ba-scope-row-bar" />
       <div className="ba-fbar">
         <span className="ba-inline-icon"><SparkIcon size={18} /></span>
-        <Composer onSend={send} onStop={chat.stop} busy={chat.busy} placeholder="Ask AI about this budget…" />
+        <Composer onSend={send} onStop={chat.stop} busy={chat.busy} placeholder="Ask the budget agent…" compact queueFull={chat.queue.length >= MAX_QUEUED} />
       </div>
     </div>
   );

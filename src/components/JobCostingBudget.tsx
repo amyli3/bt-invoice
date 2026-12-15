@@ -73,6 +73,8 @@ export default function JobCostingBudget({ onBack }: { onBack?: () => void; onOp
     return () => window.removeEventListener('resize', measure);
   }, []);
   const [scope, setScope] = useState<Scope>({ kind: 'job' });
+  // The page only goes blank when the builder picks "all jobs" in the job picker. Asking the chat across jobs leaves the page alone.
+  const [pageAll, setPageAll] = useState(false);
   const [search, setSearch] = useState('');
   const [collapsedCats, setCollapsedCats] = useState<Set<string>>(new Set());
   // Chosen from the Review panel, not from a control on the page.
@@ -377,13 +379,15 @@ export default function JobCostingBudget({ onBack }: { onBack?: () => void; onOp
     }
     if (t.includes('change') || t.includes('original')) {
       const change = totals.revisedBudgetCosts - totals.originalBudgetCosts;
+      const moved = rows.map(r => ({ r, d: r.revisedBudgetCosts - r.originalBudgetCosts })).filter(x => x.d !== 0).sort((x, y) => Math.abs(y.d) - Math.abs(x.d));
       return {
         text: change === 0 ? 'Your budget hasn’t changed since the original.' : `Your budget is ${fmt(Math.abs(change))} ${change > 0 ? 'higher' : 'lower'} than the original.`,
         sections: [{ rows: [
           { label: 'Original budget', value: fmt(totals.originalBudgetCosts) },
           { label: 'Revised budget', value: fmt(totals.revisedBudgetCosts) },
           { label: 'Change', value: fmtSigned(change), strong: true },
-        ] }],
+        ] }, ...(moved.length ? [{ title: 'Biggest changes', rows: moved.slice(0, 4).map(x => ({ label: `${x.r.code} ${x.r.name}`, value: fmtSigned(x.d) })) }] : [])],
+        highlights: moved.slice(0, 4).map(x => ({ code: x.r.code, col: 'rev' })),
         hint: 'Changes come from approved change orders and selections.',
         calc: [[{ label: 'Revised budget', value: fmt(totals.revisedBudgetCosts) }, { op: '−', label: 'Original budget', value: fmt(totals.originalBudgetCosts) }, { op: '=', label: 'Change', value: fmtSigned(change), strong: true }]],
       };
@@ -431,9 +435,10 @@ export default function JobCostingBudget({ onBack }: { onBack?: () => void; onOp
   // Switching jobs (picker or an answer row) keeps the thread, marks the change, and drops stale highlights.
   const switchJob = (id: string, announce: boolean) => {
     const next = JOBS.find(j => j.id === id);
-    if (!next || (id === jobId && scope.kind !== 'all')) return;
+    if (!next || (id === jobId && !pageAll)) return;
     setJobId(id);
     setScope({ kind: 'job' });
+    setPageAll(false);
     setAiFilter({ over: false, category: null });
     setViewResult(null); setManualHl([]); setCellPop(null); setExpanded(new Set()); setSearch(''); setDetailRow(null);
     if (announce && chat.messages.length > 0) { chat.addDivider(`Now asking about ${next.name}`); }
@@ -605,15 +610,15 @@ export default function JobCostingBudget({ onBack }: { onBack?: () => void; onOp
       onToggle={() => setRailOpen(o => !o)}
       onSelect={(id) => switchJob(id, true)}
       allLabel={`All ${JOBS.length} open jobs`}
-      allSelected={scope.kind === 'all'}
-      onSelectAll={() => { if (scope.kind !== 'all') { setScope({ kind: 'all' }); setManualHl([]); setCellPop(null); if (chat.messages.length > 0) chat.addDivider(`Now asking about all ${JOBS.length} open jobs`); } }}
+      allSelected={pageAll}
+      onSelectAll={() => { if (!pageAll) { setScope({ kind: 'all' }); setPageAll(true); setManualHl([]); setCellPop(null); if (chat.messages.length > 0) chat.addDivider(`Now asking about all ${JOBS.length} open jobs`); } }}
     />
     <div className="jcb-page">
       {/* Phone: the job rail is replaced by a native job dropdown */}
       <label className="jcb-jobpick">
         <span className="jcb-jobpick-label">Job</span>
-        <span className="jcb-jobpick-name">{scope.kind === 'all' ? `All ${JOBS.length} open jobs` : currentJob.name}</span>
-        <select value={scope.kind === 'all' ? '__all' : jobId} onChange={(e) => { if (e.target.value === '__all') { setScope({ kind: 'all' }); setManualHl([]); setCellPop(null); } else switchJob(e.target.value, true); }} aria-label="Job">
+        <span className="jcb-jobpick-name">{pageAll ? `All ${JOBS.length} open jobs` : currentJob.name}</span>
+        <select value={pageAll ? '__all' : jobId} onChange={(e) => { if (e.target.value === '__all') { setScope({ kind: 'all' }); setPageAll(true); setManualHl([]); setCellPop(null); } else switchJob(e.target.value, true); }} aria-label="Job">
           <option value="__all">All {JOBS.length} open jobs</option>
           {JOBS.map(j => <option key={j.id} value={j.id}>{j.name}{JOB_STATS[j.id].overBy > 0 ? ' · over budget' : ''}</option>)}
         </select>
@@ -628,7 +633,7 @@ export default function JobCostingBudget({ onBack }: { onBack?: () => void; onOp
                 <BdsIcon name="chevron-left" size={14} /> Back
               </button>
             )}
-            <div className="jcb-job-name">{scope.kind === 'all' ? `All ${JOBS.length} open jobs` : currentJob.name}</div>
+            <div className="jcb-job-name">{pageAll ? `All ${JOBS.length} open jobs` : currentJob.name}</div>
             <BdsText as="h1" size="heavy-lg" className="jcb-title">Job Costing Budget</BdsText>
           </div>
         </div>
@@ -638,14 +643,14 @@ export default function JobCostingBudget({ onBack }: { onBack?: () => void; onOp
           <button type="button" className="jcb-icon-btn" aria-label="Home"><HomeIcon /></button>
           {usesPanel && (
             <button type="button" className="ba-ask-btn" onClick={() => setAiOpen(o => !o)} aria-pressed={aiOpen}>
-              <SparkIcon size={16} /> Ask AI
+              <SparkIcon size={16} /> Budget agent
             </button>
           )}
           <BdsButton displayType="primary" text="Add" icon={<BdsIcon name="plus" size={14} />} iconRight={<BdsIcon name="chevron-down" size={14} />} />
         </div>
       </div>
 
-      {scope.kind === 'all' ? (
+      {pageAll ? (
         <div className="jcb-empty">
           <BdsText as="div" size="heavy-lg">No job selected</BdsText>
           <BdsText as="div" size="normal-md">Pick a single job to see its budget. The assistant can compare across all jobs.</BdsText>
