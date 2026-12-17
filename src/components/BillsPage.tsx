@@ -79,6 +79,11 @@ export type BillSeed = {
   costs?: CostRow[];
   /* A record started from scratch rather than opened from the grid. */
   blank?: boolean;
+  /* Opened from a budget source: the dates and purchase order come with it. */
+  invoiceDate?: string;
+  datePaid?: string;
+  purchaseOrder?: string;
+  name?: string;
 };
 
 const COST_CODES = [
@@ -417,15 +422,15 @@ export default function BillsPage({ jobName = 'Johnson Residence — Full Remode
     ? ''
     : visibleAccounts.find(a => a.name === paymentAccount)?.label
       ?? accountDisplayName(paymentAccount, accountNicknames);
-  const [datePaid, setDatePaid] = useState(blank ? '' : 'Jan 20, 2026');
-  const [invoiceDate, setInvoiceDate] = useState(blank ? '' : 'Jan 20, 2026');
+  const [datePaid, setDatePaid] = useState(record?.datePaid ?? (blank ? '' : 'Jan 20, 2026'));
+  const [invoiceDate, setInvoiceDate] = useState(record?.invoiceDate ?? (blank ? '' : 'Jan 20, 2026'));
   const [billable, setBillable] = useState(true);
   const [job, setJob] = useState(record?.job ?? '');
   const [title, setTitle] = useState(record?.title ?? 'Electrical rough-in materials');
   const [billNumber, setBillNumber] = useState(record?.billNumber ?? '12345');
   const [paidTo, setPaidTo] = useState(record?.paidTo ?? 'Home Depot');
-  const [name, setName] = useState(blank ? '' : 'Bob');
-  const [purchaseOrder, setPurchaseOrder] = useState('');
+  const [name, setName] = useState(record?.name ?? (blank ? '' : 'Bob'));
+  const [purchaseOrder, setPurchaseOrder] = useState(record?.purchaseOrder ?? '');
   const [description, setDescription] = useState('');
 
   const [costs, setCosts] = useState<CostRow[]>(record?.costs ?? INITIAL_COSTS);

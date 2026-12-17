@@ -136,46 +136,6 @@ export function CellPopover({ spec, pos, onClose, onShow, onAsk }: { spec: Expla
   );
 }
 
-/* ── Expanded row breakdown ── */
-
-export function RowBreakdown({ row, onAsk }: { row: BudgetRow; onAsk: (q: string) => void }) {
-  const spec = explainRow(row);
-  const max = Math.max(row.revisedBudgetCosts, row.projectedCosts, row.actualCosts, 1);
-  const bars = [
-    { label: 'Revised budget', v: row.revisedBudgetCosts, cls: 'is-budget' },
-    { label: 'Actual so far', v: row.actualCosts, cls: row.actualCosts > row.revisedBudgetCosts ? 'is-bad' : 'is-actual' },
-    { label: 'Projected', v: row.projectedCosts, cls: row.projectedCosts > row.revisedBudgetCosts ? 'is-bad' : 'is-actual' },
-  ];
-  return (
-    <div className="ba-expand">
-      <div className="ba-expand-text">
-        <div className="ba-pop-kicker"><SparkIcon size={13} /> AI breakdown</div>
-        <p className="ba-pop-summary">{spec.summary}</p>
-        <ul className="ba-pop-lines">
-          {spec.lines.map(l => (
-            <li key={l.label}>
-              <div><span className="ba-pop-label">{l.label}</span><span className="ba-pop-note">{l.note}</span></div>
-              <span className={`ba-pop-val ${l.bad ? 'is-bad' : ''}`}>{l.value}</span>
-            </li>
-          ))}
-        </ul>
-        <button type="button" className="ba-link" onClick={() => onAsk(spec.ask)}>Ask a follow-up</button>
-      </div>
-      <div className="ba-expand-bars" aria-label="Budget versus actual versus projected">
-        {bars.map(b => (
-          <div key={b.label} className="ba-bar-row">
-            <span className="ba-bar-label">{b.label}</span>
-            <span className="ba-bar-track"><span className={`ba-bar-fill ${b.cls}`} style={{ width: `${(b.v / max) * 100}%` }} /></span>
-            <span className="ba-bar-val">{fmt(b.v)}</span>
-          </div>
-        ))}
-      </div>
-    </div>
-  );
-}
-
-/* ── Insight strip ── */
-
 export function InsightStrip({ insights, onShow, onAsk, onHide }: { insights: Insight[]; onShow: (i: Insight) => void; onAsk: (q: string) => void; onHide: () => void }) {
   return (
     <section className="ba-insights" aria-label="Insights">

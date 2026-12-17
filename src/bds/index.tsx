@@ -30,6 +30,7 @@ export function BdsButton({
       type={type}
       disabled={disabled || loading}
       aria-label={ariaLabel}
+      title={iconOnly ? ariaLabel : undefined}
       aria-pressed={selected}
       onClick={onClick}
       style={style}

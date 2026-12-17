@@ -1,5 +1,7 @@
-import { useState, useRef, useEffect, useCallback, type ReactNode, type PointerEvent as RPointerEvent } from 'react';
+import { createPortal } from 'react-dom';
+import { useState, useRef, useEffect, useLayoutEffect, useCallback, type ReactNode, type PointerEvent as RPointerEvent } from 'react';
 import { BdsBadge, BdsIcon, BdsButton, BdsPill, BdsText } from '../bds';
+import type { Source, SourceCard } from '../budgetSources';
 import { useReviewSettings, type ViewerRole, type ContractType } from '../reviewSettings';
 
 /** A grid cell to highlight: `code` is a cost code or `cat:<Category>`; `col` is a column id (orig, rev, com, act, bv, proj, ctt, rvp). */
@@ -8,7 +10,7 @@ export type Highlight = { code: string; col: string };
 export type JobRef = { id: string; name: string; value: string; bad?: boolean };
 export type AiAction = { label: string; run: () => void };
 /** A label and value line in an answer, e.g. "Projected cost  $501,300". */
-export type FactRow = { label: string; value: string; bad?: boolean; strong?: boolean };
+export type FactRow = { label: string; value: string; bad?: boolean; strong?: boolean; source?: Source };
 export type FactSection = { title?: string; rows: FactRow[] };
 /** One line of a worked equation. `op` sits in the left column ('−', '+', '÷', '='). */
 export type CalcRow = { op?: string; label: string; value: string; strong?: boolean };
@@ -25,8 +27,8 @@ export function sumRows(items: { label: string; n: number }[], totalLabel: strin
   return rows;
 }
 
-export type AiReply = string | { text: string; highlights?: Highlight[]; scope?: string; jobs?: JobRef[]; actions?: AiAction[]; sections?: FactSection[]; hint?: string; why?: string; suggest?: string[]; calc?: Calc };
-export type AiMsg = { role: 'user' | 'ai' | 'divider'; text: string; hl?: Highlight[]; scope?: string; jobs?: JobRef[]; actions?: AiAction[]; sections?: FactSection[]; hint?: string; why?: string; suggest?: string[]; calc?: Calc; eq?: Calc; rating?: 'up' | 'down'; fb?: { reason: string }; steps?: string[]; retry?: string };
+export type AiReply = string | { text: string; highlights?: Highlight[]; scope?: string; jobs?: JobRef[]; actions?: AiAction[]; sections?: FactSection[]; hint?: string; why?: string; suggest?: string[]; calc?: Calc; sources?: Source[]; cites?: Source[]; refs?: { source: Source; sub: string; amount: string }[] };
+export type AiMsg = { role: 'user' | 'ai' | 'divider'; text: string; hl?: Highlight[]; scope?: string; jobs?: JobRef[]; actions?: AiAction[]; sections?: FactSection[]; hint?: string; why?: string; suggest?: string[]; calc?: Calc; eq?: Calc; sources?: Source[]; cites?: Source[]; refs?: { source: Source; sub: string; amount: string }[]; rating?: 'up' | 'down'; fb?: { reason: string }; steps?: string[]; retry?: string };
 export type AiVariant = 'floating' | 'bar' | 'cell' | 'compare' | 'view';
 
 /** What the assistant is answering about. Defaults to the job open in the picker. */
@@ -40,11 +42,17 @@ export type ChatUi = {
   selectJob?: (id: string) => void;
   /** Message count at which the user cleared the grid highlights. 'Show me' only appears once they have. */
   hlDismissedAt?: number;
+  sourceCard?: (s: Source) => SourceCard | null;
+  openSource?: (s: Source, entity?: boolean) => void;
+  /** Selecting a citation highlights its row in the grid before any card action. */
+  previewSource?: (s: Source | null) => void;
+  /** Highlights every row for these cost codes, for an answer that cites many records. */
+  highlightCodes?: (codes: string[]) => void;
   history?: { threads: Thread[]; currentJobId: string; newChat: () => void; restore: (id: string) => void; remove: (id: string) => void };
 };
 
 export const AI_VARIANTS: { id: AiVariant; label: string; hint: string }[] = [
-  { id: 'cell', label: 'Panel & insights', hint: 'The job picker is the only way to change jobs, and the chat follows it. Ask AI opens a docked side panel; sparkles on over-budget cells explain in place, row chevrons expand an AI breakdown, and an "insights" pill in the summary bar lists what to look at' },
+  { id: 'cell', label: 'Panel & insights', hint: 'The job picker is the only way to change jobs, and the chat follows it. Ask AI opens a docked side panel; sparkles on over-budget cells explain in place, and an "insights" pill in the summary bar lists what to look at' },
   { id: 'compare', label: 'Compare jobs in chat', hint: 'Same panel and insights, but the chat has a job dropdown so you can ask across several jobs without changing the page. The job picker still controls the budget view' },
   { id: 'view', label: 'AI view bar', hint: 'Describe the view you want and the grid filters and switches columns for you' },
   { id: 'floating', label: 'Floating chat', hint: 'Launcher bubble opens a hovering chat box' },
@@ -56,9 +64,9 @@ export function suggestionsFor(role: ViewerRole, contract: ContractType): string
   if (role === 'bookkeeper') return contract === 'open-book'
     ? ['How much is left to invoice?', 'How much is spent so far?', 'What changed since the original budget?']
     : ['How much is left to invoice?', 'What is my revised price?', 'What changed since the original budget?'];
-  return contract === 'open-book'
-    ? ['Why is my profit lower than estimated?', 'Which cost codes are over budget?', 'Why is my projected cost lower than my budget?']
-    : ['Why is my profit lower than estimated?', 'Which cost codes are over budget?', 'Which jobs are over budget?'];
+  // Prototype testing: each starter opens a different source card (change orders with a pending one, selections and
+  // allowance, an invoice with a long list, a variance bill, cost codes with a PO and bills behind them).
+  return ['Show me the change orders', 'Which selections are approved?', 'Show me the invoices', 'Which bills are marked as builder variance?', 'Why is 3100 Framing over budget?', 'Why is 6200 Interior trim & doors over budget?'];
 }
 
 export const SUGGESTIONS = [
@@ -90,7 +98,7 @@ export function useBudgetChat(answer: (q: string) => AiReply, onShow?: () => voi
     window.setTimeout(() => {
       if (e !== epoch.current) return;
       const r = ansRef.current(text);
-      setMessages(m => [...m, typeof r === 'string' ? { role: 'ai', text: r, steps: RUN_STEPS } : { role: 'ai', steps: RUN_STEPS, text: r.text, hl: r.highlights, scope: r.scope, jobs: r.jobs, actions: r.actions, sections: r.sections, hint: r.hint, why: r.why, suggest: r.suggest, calc: r.calc }]);
+      setMessages(m => [...m, typeof r === 'string' ? { role: 'ai', text: r, steps: RUN_STEPS } : { role: 'ai', steps: RUN_STEPS, text: r.text, hl: r.highlights, scope: r.scope, jobs: r.jobs, actions: r.actions, sections: r.sections, hint: r.hint, why: r.why, suggest: r.suggest, calc: r.calc, sources: r.sources, cites: r.cites, refs: r.refs }]);
       setBusy(false);
     }, delay);
   }, []);
@@ -157,17 +165,24 @@ export function useBudgetChat(answer: (q: string) => AiReply, onShow?: () => voi
 type Chat = ReturnType<typeof useBudgetChat>;
 
 /** Short label/value tables under an answer, so numbers are scannable instead of buried in a sentence. */
-export function Sections({ sections }: { sections?: FactSection[] }) {
+export function Sections({ sections, card, open, preview }: { sections?: FactSection[]; card?: (s: Source) => SourceCard | null; open?: (s: Source) => void; preview?: (s: Source | null) => void }) {
   if (!sections?.length) return null;
+  // A total with no title of its own belongs to the list above it: one card, not two.
+  const merged = sections.reduce<FactSection[]>((acc, sec) => {
+    const last = acc[acc.length - 1];
+    if (!sec.title && last?.title) acc[acc.length - 1] = { ...last, rows: [...last.rows, ...sec.rows] };
+    else acc.push(sec);
+    return acc;
+  }, []);
   return (
     <div className="ba-facts">
-      {sections.map((sec, i) => (
+      {merged.map((sec, i) => (
         <div key={i} className="ba-fact-sec">
           {sec.title && <div className="ba-fact-title">{sec.title}</div>}
           <dl>
             {sec.rows.map(r => (
               <div key={r.label} className={`ba-fact-row ${r.strong ? 'is-strong' : ''}`}>
-                <dt>{r.label}</dt><dd className={r.bad ? 'is-bad' : ''}>{r.value}</dd>
+                <dt>{r.source && open ? <CitedLabel source={r.source} label={r.label} card={card} open={open} preview={preview} /> : r.label}</dt><dd className={r.bad ? 'is-bad' : ''}>{r.value}</dd>
               </div>
             ))}
           </dl>
@@ -244,6 +259,124 @@ function BusyChain({ slow }: { slow: number }) {
 }
 
 /** AI message bubble. Shows what it was based on, job rows for multi-job answers, and any follow-up actions. */
+/** Text with each cost code the answer names turned into a source link. */
+/** A searchable list of records with a cost code filter and a button that highlights their rows. */
+function RefPanel({ refs, x, y, title, noun, open, highlight, onClose }: { refs: { source: Source; sub: string; amount: string }[]; x: number; y: number; title: string; noun: string; open?: (s: Source) => void; highlight?: (codes: string[]) => void; onClose: () => void }) {
+  const [q, setQ] = useState('');
+  const [code, setCode] = useState('all');
+  const codes = [...new Set(refs.map(r => r.source.code!))];
+  const shown = refs.filter(r => (code === 'all' || r.source.code === code) && (q === '' || (r.source.label + ' ' + r.sub).toLowerCase().includes(q.toLowerCase())));
+  useEffect(() => {
+    const k = (e: KeyboardEvent) => { if (e.key === 'Escape') onClose(); };
+    const d = (e: MouseEvent) => { if (!(e.target as Element).closest?.('.ba-reflist')) onClose(); };
+    window.addEventListener('keydown', k); document.addEventListener('mousedown', d);
+    return () => { window.removeEventListener('keydown', k); document.removeEventListener('mousedown', d); };
+  }, [onClose]);
+  return createPortal(
+    <div className="ba-reflist" role="dialog" aria-label={title} style={{ left: x, top: Math.max(8, y) }}>
+      <div className="ba-reflist-head"><b>{title}</b><button type="button" className="ba-src-x" aria-label="Close" onClick={onClose}>×</button></div>
+      <input autoFocus className="ba-reflist-search" placeholder={`Search ${noun}`} aria-label={`Search ${noun}`} value={q} onChange={e => setQ(e.target.value)} />
+      {codes.length > 1 && (
+        <select className="ba-reflist-code" aria-label="Filter by cost code" value={code} onChange={e => setCode(e.target.value)}>
+          <option value="all">All cost codes ({codes.length})</option>
+          {codes.map(c => <option key={c} value={c}>{c}</option>)}
+        </select>
+      )}
+      <ul className="ba-reflist-rows">
+        {shown.map(r => (
+          <li key={r.source.id}><button type="button" onClick={() => { onClose(); open?.(r.source); }}><span className="ba-reflist-id">{r.source.label}</span><span className="ba-reflist-sub">{r.sub}</span><span>{r.amount}</span></button></li>
+        ))}
+        {shown.length === 0 && <li className="ba-reflist-empty">{`No ${noun} match.`}</li>}
+      </ul>
+      <div className="ba-reflist-foot"><span>{shown.length} of {refs.length}</span><BdsButton displayType="secondary" text={`Highlight ${new Set(shown.map(r => r.source.code)).size} row${new Set(shown.map(r => r.source.code)).size === 1 ? '' : 's'} in budget`} disabled={!shown.length} onClick={() => { highlight?.([...new Set(shown.map(r => r.source.code!))]); onClose(); }} /></div>
+    </div>, document.body);
+}
+
+/** An answer that cites many records: a few chips inline, the rest behind one "+N more" chip that opens a searchable list. */
+function RefList({ refs, open, highlight }: { refs: { source: Source; sub: string; amount: string }[]; open?: (s: Source) => void; highlight?: (codes: string[]) => void }) {
+  const [list, setList] = useState<{ x: number; y: number } | null>(null);
+  const first = refs.slice(0, 3);
+  return (
+    <div className="ba-refs">
+      {first.map(r => <button key={r.source.id} type="button" className="ba-cite" onClick={() => open?.(r.source)}>{r.source.label}</button>)}
+      <button type="button" className="ba-cite ba-cite-more" aria-expanded={!!list} onClick={e => { if (list) return setList(null); const b = e.currentTarget.getBoundingClientRect(); setList({ x: Math.min(Math.max(8, b.left), window.innerWidth - 388), y: Math.min(b.bottom + 6, window.innerHeight - 440) }); }}>+{refs.length - first.length} more</button>
+      {list && <RefPanel refs={refs} x={list.x} y={list.y} title={`${refs.length} bills`} noun="bills" open={open} highlight={highlight} onClose={() => setList(null)} />}
+    </div>
+  );
+}
+
+function CitedText({ text, cites, card, open, preview }: { text: string; cites?: Source[]; card?: (s: Source) => SourceCard | null; open?: (s: Source) => void; preview?: (s: Source | null) => void }) {
+  if (!cites?.length || !open) return <>{text}</>;
+  const esc = (x: string) => x.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  const parts = text.split(new RegExp('(' + cites.map(c => esc(c.label)).join('|') + ')'));
+  return <>{parts.map((p, i) => { const c = cites.find(x => x.label === p); return c ? <CitedLabel key={i} source={c} label={p} card={card} open={open} preview={preview} /> : p; })}</>;
+}
+
+function CitedLabel({ source, label, card, open, preview }: { source: Source; label: string; card?: (s: Source) => SourceCard | null; open: (s: Source) => void; preview?: (s: Source | null) => void }) {
+  const [tip, setTip] = useState<{ x: number; y: number; below: boolean } | null>(null);
+  // The card stays open while the pointer is on the chip or on the card, so a link inside it can be clicked.
+  const inside = useRef(false); const closeTimer = useRef(0);
+  const keepOpen = () => { inside.current = true; window.clearTimeout(closeTimer.current); };
+  const closeSoon = () => { inside.current = false; window.clearTimeout(closeTimer.current); closeTimer.current = window.setTimeout(() => { if (!inside.current) setTip(null); }, 220); };
+  // A cost code has nothing to preview: selecting it takes you to its row. A record (change order, PO, bill) shows its card on hover or focus, and selecting it opens the record.
+  const isCode = source.kind === 'cost_code' || source.kind === 'job_total';
+  const show = (el: HTMLElement) => {
+    // A cost code in a table row already has its number beside it. Inside a sentence it gets a one line status instead of a card.
+    if (source.kind === 'job_total') return;
+    keepOpen();
+    const r = el.getBoundingClientRect(); const below = r.top < 340;
+    setTip({ x: Math.min(Math.max(8, r.left), window.innerWidth - 328), y: below ? r.bottom + 6 : r.top - 6, below });
+  };
+  useEffect(() => {
+    if (!tip) return;
+    const k = (e: KeyboardEvent) => { if (e.key === 'Escape') setTip(null); };
+    window.addEventListener('keydown', k);
+    return () => window.removeEventListener('keydown', k);
+  }, [tip]);
+  const full = tip && card ? card(source) : null;
+  // Inside a sentence a cost code gets a one line status. In the sources line and table rows it gets the full card.
+  const c = full;
+  return (
+    <>
+      <button type="button" className="ba-cite" onMouseEnter={e => show(e.currentTarget)} onFocus={e => show(e.currentTarget)} onMouseLeave={closeSoon} onBlur={closeSoon} onClick={() => { setTip(null); if (isCode) preview?.(source); else open(source); }}>{label}</button>
+      {tip && c && <SourceCardView card={{ ...c, hint: undefined }} x={tip.x} y={tip.y} below={tip.below} onEnter={full && c === full ? keepOpen : undefined} onLeave={closeSoon} onOpenSource={full && c === full ? (s => { setTip(null); (open as (s: Source, entity?: boolean) => void)(s, true); }) : undefined} titleSource={full && c === full && !isCode ? source : undefined} />}
+    </>
+  );
+}
+
+export function SourceCardView({ card: c, x, y, below, onClose, action, onOpenSource, onEnter, onLeave, titleSource }: { card: SourceCard; x: number; y: number; below: boolean; onClose?: () => void; action?: { label: string; run: () => void }; onOpenSource?: (s: Source) => void; onEnter?: () => void; onLeave?: () => void; titleSource?: Source }) {
+  const ref = useRef<HTMLDivElement>(null);
+  // Keep the card inside the window: slide it down or up when it would be cut off.
+  useLayoutEffect(() => {
+    const el = ref.current; if (!el) return;
+    const h = el.offsetHeight;
+    const top = Math.max(8, Math.min(below ? y : y - h, window.innerHeight - 8 - h));
+    el.style.transform = 'none'; el.style.top = top + 'px';
+  });
+  return createPortal(
+    <div ref={ref} className={'ba-src-card' + (onClose ? ' is-pinned' : '') + (onEnter ? ' is-interactive' : '')} role={onClose ? 'dialog' : 'tooltip'} onMouseEnter={onEnter} onMouseLeave={onLeave} style={{ left: x, top: y, transform: below ? undefined : 'translateY(-100%)' }}>
+      {onClose && <button type="button" className="ba-src-x" aria-label="Close" onClick={onClose}>×</button>}
+      {c.kind && <div className="ba-src-kind">{c.kind}</div>}
+      {titleSource && onOpenSource
+        ? <button type="button" className="ba-src-title is-link ba-src-titlebtn" onClick={() => onOpenSource(titleSource)}>{c.title}</button>
+        : <div className={'ba-src-title' + (c.kind && c.kind !== 'Cost code' ? ' is-link' : '')}>{c.title}</div>}
+      {c.amount && <div className="ba-src-amt">{c.amount}</div>}
+      {c.lines?.map(l => <div key={l.label} className="ba-src-line"><span>{l.label}{l.value ? ': ' : ''}</span>{l.value}</div>)}
+      {c.sub && <div className="ba-src-sub">{c.sub}</div>}
+      {c.note && <div className="ba-src-note">{c.note}</div>}
+      {c.sections?.map((sec, i) => (
+        <div key={i} className="ba-src-sec">
+          {sec.title && <div className="ba-src-sectitle">{sec.title}</div>}
+          {sec.rows.map(r => <div key={r.label} className={'ba-src-row' + (r.strong ? ' is-strong' : '')}><span>{r.source && onOpenSource ? <button type="button" className="ba-src-link" onClick={() => onOpenSource(r.source!)}>{r.label}</button> : <span className={r.source ? 'ba-src-linkish' : undefined}>{r.label}</span>}{r.sub && <span className="ba-src-rowsub">{r.sub}</span>}</span><span>{r.value}</span></div>)}
+          {sec.more && (onOpenSource ? <button type="button" className="ba-src-link ba-src-more" onClick={() => onOpenSource(sec.more!.source)}>{sec.more.label}</button> : <div className="ba-src-more ba-src-linkish">{sec.more.label}</div>)}
+          {sec.after?.map(r => <div key={r.label} className={'ba-src-row' + (r.strong ? ' is-strong' : '')}><span>{r.label}</span><span>{r.value}</span></div>)}
+        </div>
+      ))}
+      {c.hint && <div className="ba-src-hint">{c.hint}</div>}
+      {action && <BdsButton displayType="secondary" text={action.label} onClick={action.run} />}
+    </div>, document.body);
+}
+
 function Msg({ m, i, chat, isLast }: { m: AiMsg; i: number; chat: Chat; isLast: boolean }) {
   if (m.role === 'divider') return (
     <div className="ba-divider">
@@ -261,14 +394,14 @@ function Msg({ m, i, chat, isLast }: { m: AiMsg; i: number; chat: Chat; isLast: 
   return (
     <div className={`ba-msg ba-msg-${m.role}`}>
       {m.role === 'ai' && m.steps && <ChainOfThought steps={m.steps} />}
-      {m.role === 'ai' ? <div className={m.sections?.length || m.jobs?.length ? 'ba-lead' : ''}>{m.text}</div> : m.text}
-      <Sections sections={m.sections} />
+      {m.role === 'ai' ? <div className={m.sections?.length || m.jobs?.length ? 'ba-lead' : ''}><CitedText text={m.text} cites={m.cites} card={chat.sourceCard} open={chat.openSource} preview={chat.previewSource} /></div> : m.text}
+      <Sections sections={m.sections} card={chat.sourceCard} open={chat.openSource} preview={chat.previewSource} />
       {m.calc && <Calculation calc={m.calc} />}
-      {m.why && <div className="ba-why"><div className="ba-why-title">Why it went over</div><p>{m.why}</p></div>}
+      {m.why && <div className="ba-why"><div className="ba-why-title">Why it went over</div><p><CitedText text={m.why} cites={m.cites} card={chat.sourceCard} open={chat.openSource} preview={chat.previewSource} /></p></div>}
       {m.suggest && m.suggest.length > 0 && (
         <div className="ba-suggest">
           <div className="ba-why-title">Suggested next steps</div>
-          <ul>{m.suggest.map(x => <li key={x}>{x}</li>)}</ul>
+          <ul>{m.suggest.map(x => <li key={x}><CitedText text={x} cites={m.cites} card={chat.sourceCard} open={chat.openSource} preview={chat.previewSource} /></li>)}</ul>
         </div>
       )}
       {m.jobs && m.jobs.length > 0 && (
@@ -280,6 +413,7 @@ function Msg({ m, i, chat, isLast }: { m: AiMsg; i: number; chat: Chat; isLast: 
           ))}
         </div>
       )}
+      {m.refs && m.refs.length > 0 && <RefList refs={m.refs} open={chat.openSource} highlight={chat.highlightCodes} />}
       {m.hint && <div className="ba-hint">{m.hint}</div>}
       {m.hl && m.hl.length > 0 && (
         <div className="ba-hl-note">
@@ -304,14 +438,24 @@ function Msg({ m, i, chat, isLast }: { m: AiMsg; i: number; chat: Chat; isLast: 
   );
 }
 
-const DOWN_REASONS = ['Wrong numbers', 'Wrong job or cost code', "Didn't answer my question", 'Hard to follow', 'Other'];
+const DOWN_REASONS = ['Wrong numbers', 'Wrong job or cost code', "Didn't answer my question", 'Hard to follow'];
 
 /** Follow-up under a thumbs-down answer: pick one reason, then the reasons give way to a captured line. */
 function DownReasons({ m, onChange }: { m: AiMsg; onChange: (fb: AiMsg['fb']) => void }) {
+  const [other, setOther] = useState(false);
+  const [text, setText] = useState('');
   if (m.fb?.reason) return <div className="ba-dn-done" role="status">Thanks, your feedback was captured.</div>;
+  const submit = () => { const t = text.trim(); if (t) onChange({ reason: 'Other: ' + t }); };
   return (
     <div className="ba-dn" role="group" aria-label="What was wrong with this response">
       {DOWN_REASONS.map(r => <button key={r} type="button" className="ba-dn-chip" onClick={() => onChange({ reason: r })}>{r}</button>)}
+      <button type="button" className={'ba-dn-chip' + (other ? ' is-on' : '')} aria-expanded={other} onClick={() => setOther(o => !o)}>Other</button>
+      {other && (
+        <div className="ba-dn-other">
+          <textarea autoFocus rows={3} value={text} maxLength={500} placeholder="Tell us what went wrong" aria-label="Describe what was wrong" onChange={e => setText(e.target.value)} onKeyDown={e => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); submit(); } }} />
+          <BdsButton displayType="secondary" text="Submit" disabled={!text.trim()} onClick={submit} />
+        </div>
+      )}
     </div>
   );
 }

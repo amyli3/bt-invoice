@@ -3,7 +3,11 @@ import '../bds-tokens.css';
 import { BdsButton, BdsIcon, BdsText } from '../bds';
 import { ChatSurface, FloatingBar, FloatingLauncher, ScopeChip, SparkIcon, useBudgetChat, sumRows, type AiVariant, type AiReply, type Highlight, type Scope, type Thread, type ChatUi, type FactRow, type FactSection } from './BudgetAssistant';
 import CostDetailPanel from './CostDetailPanel';
-import { AiViewBar, CellPopover, JobRail, InsightsFlyout, RowBreakdown, buildInsights, explainCategory, explainRow, type Explain, type Insight, type PopPos } from './BudgetAiVariants';
+import BillsPage from './BillsPage';
+import ChangeOrderPage from './ChangeOrderPage';
+import InvoiceRecordModal from './InvoiceRecordModal';
+import { AiViewBar, CellPopover, JobRail, InsightsFlyout, buildInsights, explainCategory, explainRow, type Explain, type Insight, type PopPos } from './BudgetAiVariants';
+import { recordsMentioned, allRecords, recordData, bulkBills, bulkBillSource, breakdownFor, cellsFor, cardFor, billSeed, coSeed, invoiceSeed, allowancePanel, selectionPage, ENTITY_NAME, type Source, type SourceCard, type BreakdownCol, type BreakdownTag } from '../budgetSources';
 import { MARKUP_PCT, type BudgetRow } from '../jcbMockData';
 import { JOBS, rowsForJob, statsForJob } from '../jcbJobs';
 import { useReviewSettings } from '../reviewSettings';
@@ -59,6 +63,31 @@ function revealCell(cell: Element) {
 /** History groups read Today, Yesterday, then a plain date. */
 const daysAgo = (n: number) => new Date(Date.now() - n * 864e5).toLocaleDateString('en-US', { month: 'short', day: 'numeric' });
 
+// Record types that have a real page in the prototype; the modal's button opens it in a new tab.
+const ENTITY_PAGE: Record<string, string | undefined> = { change_order: 'change-order-list', bill: 'bills', invoice: 'owner-invoices', selection: 'selections' };
+const TAG_PATHS: Record<string, string> = {
+  estimate: 'M6 3h9l3 3v15H6zM9 11h6M9 15h6',
+  allowance: 'M12 3v18M16 7.5C16 6 14.2 5 12 5s-4 1-4 2.5S9.8 10 12 10s4 1.5 4 3-1.8 2.5-4 2.5-4-1-4-2.5',
+  selection: 'M5 12l4 4 10-10',
+  change_order: 'M4 7h13l-3-3M20 17H7l3 3',
+  purchase_order: 'M6 6h13l-1.5 8H8zM6 6L5 3H3M9 19h.01M17 19h.01',
+  bill: 'M6 3h12v18l-3-2-3 2-3-2-3 2zM9 8h6M9 12h6',
+  invoice: 'M6 3h9l3 3v15H6zM9 12h6M9 16h4',
+};
+const KIND_LABEL: Record<string, string> = { estimate: 'Estimate', allowance: 'Allowance', selection: 'Selection', change_order: 'Change order', purchase_order: 'Purchase order', bill: 'Bill', invoice: 'Invoice' };
+const money2 = (n: number) => (n < 0 ? '−' : '') + Math.abs(n).toLocaleString('en-US', { style: 'currency', currency: 'USD', minimumFractionDigits: 2 });
+function TagChip({ tag, onSelect }: { tag: BreakdownTag; card?: SourceCard; onSelect: () => void }) {
+  return (
+    <button type="button" className="jcb-tag" data-kind={tag.kind} onClick={onSelect}>
+      <span className="jcb-tag-main">
+        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d={TAG_PATHS[tag.kind]} /></svg>
+        <span className="jcb-tag-title">{tag.title}</span>
+      </span>
+      <span className="jcb-tag-amt">{money2(tag.amount)}</span>
+    </button>
+  );
+}
+
 export default function JobCostingBudget({ onBack }: { onBack?: () => void; onOpenJPS?: () => void }) {
   const [jobId, setJobId] = useState('sample');
   const currentJob = JOBS.find(j => j.id === jobId)!;
@@ -76,6 +105,11 @@ export default function JobCostingBudget({ onBack }: { onBack?: () => void; onOp
   // The page only goes blank when the builder picks "all jobs" in the job picker. Asking the chat across jobs leaves the page alone.
   const [pageAll, setPageAll] = useState(false);
   const [search, setSearch] = useState('');
+  const [rowHl, setRowHl] = useState<string[]>([]);
+  const [entity, setEntity] = useState<Source | null>(null);
+  const [tagHl, setTagHl] = useState<string | null>(null);
+  const [expanded, setExpanded] = useState<Set<string>>(new Set());
+  const toggleExpanded = (code: string) => setExpanded(prev => { const n = new Set(prev); n.has(code) ? n.delete(code) : n.add(code); return n; });
   const [collapsedCats, setCollapsedCats] = useState<Set<string>>(new Set());
   // Chosen from the Review panel, not from a control on the page.
   const aiVariant: AiVariant = useReviewSettings().aiEntry;
@@ -91,13 +125,7 @@ export default function JobCostingBudget({ onBack }: { onBack?: () => void; onOp
   const [manualHl, setManualHl] = useState<Highlight[]>([]);
   const [hlDismissedAt, setHlDismissedAt] = useState(-1);
   const [cellPop, setCellPop] = useState<{ spec: Explain; pos: PopPos } | null>(null);
-  const [expanded, setExpanded] = useState<Set<string>>(new Set());
   const closeCellPop = useCallback(() => setCellPop(null), []);
-  const toggleExpanded = (code: string) => setExpanded(prev => {
-    const next = new Set(prev);
-    if (next.has(code)) next.delete(code); else next.add(code);
-    return next;
-  });
   // The AI view bar only becomes a docked panel once a question has been asked.
   const usesPanel = isCell || ((aiVariant === 'view' || aiVariant === 'bar') && aiOpen);
   const toggleCat = (cat: string) => setCollapsedCats(prev => {
@@ -245,6 +273,59 @@ export default function JobCostingBudget({ onBack }: { onBack?: () => void; onOp
   const answer = (q: string): AiReply => {
     const t = q.toLowerCase();
     const minus = (n: number) => '−' + fmt(n);
+    if (/\b(every|all|each|list)\b.*\b(bills?|records?|references?)\b|records behind|bills behind/.test(t) && !ROWS.some(r => t.includes(r.code))) {
+      const bills = bulkBills(ROWS);
+      const total = bills.reduce((a, b) => a + b.amount, 0);
+      const n = new Set(bills.map(b => b.code)).size;
+      return {
+        text: `${bills.length} bills make up the ${fmt(total)} of actual costs, across ${n} cost codes.`,
+        hint: 'Open the list to search the bills or filter by cost code.',
+        refs: bills.map(b => ({ source: bulkBillSource(b), sub: `${b.vendor}, ${b.code}`, amount: money2(b.amount) })),
+      };
+    }
+    if (/builder variance|variance bills?|marked as variance/.test(t) && jobId === 'sample') {
+      return {
+        text: `${fmt(3600)} is marked as builder variance on 3 cost codes: Bill 8710 on 3100 Framing, Bill 8790 on 7500 Electrical rough-in, and Bill 8812 on 4500 HVAC. The client is not billed for these.`,
+        sections: [{ title: 'Builder variance bills', rows: [{ label: '7500 Electrical rough-in', value: fmt(1600) }, { label: '3100 Framing', value: fmt(1200) }, { label: '4500 HVAC', value: fmt(800) }] }],
+      };
+    }
+    if (jobId === 'sample' && !ROWS.some(r => t.includes(r.code))) {
+      if (/\bchange orders?\b|\bcos\b/.test(t)) {
+        const cos = recordData.changeOrders();
+        const sum = cos.reduce((a, c) => a + c.amount, 0);
+        const name = (code: string) => `${code} ${ROWS.find(r => r.code === code)?.name ?? ''}`.trim();
+        const big = [...cos].sort((x, y) => Math.abs(y.amount) - Math.abs(x.amount))[0];
+        return {
+          text: `${cos.length} approved change orders moved the budget by ${fmtSigned(sum)}.`,
+          sections: [{ title: 'Approved change orders', rows: cos.map(c => ({ label: c.label, value: fmtSigned(c.amount), bad: c.amount < 0 })) }, { rows: [{ label: 'Net change', value: fmtSigned(sum), strong: true }] }, { title: 'Waiting on the client', rows: recordData.pendingChangeOrders().map(c => ({ label: c.label, value: fmtSigned(c.amount) })) }],
+          why: `The biggest is ${big.label} on ${name(big.code)}. The others are on ${cos.filter(c => c !== big).map(c => name(c.code)).join(' and ')}. Pending change orders are not in these numbers until the client approves them.`,
+        };
+      }
+      if (/\bselections?\b|allowance/.test(t)) {
+        const sels = recordData.selections(ROWS);
+        const approved = sels.filter(x => x.status.startsWith('Approved')), pending = sels.filter(x => !x.status.startsWith('Approved'));
+        const sum = (l: typeof sels) => l.reduce((a, x) => a + x.amount, 0);
+        return {
+          text: `${approved.length} selections are approved by the client, setting ${fmt(sum(approved))} of the revised budget. ${pending.length} more are waiting on the client for ${fmt(sum(pending))}.`,
+          sections: [
+            { title: 'Approved', rows: approved.map(x => ({ label: x.label, value: fmt(x.amount) })) },
+            { title: 'Waiting on the client', rows: pending.map(x => ({ label: x.label, value: fmt(x.amount) })) },
+          ],
+          why: 'The approved allowance selections all landed on their allowances. CO-014 Upgraded cabinet package and CO-016 Hardwood selection upgrade then raised two of them by $4,000.00 and $3,000.00.',
+        };
+      }
+      if (/\binvoice(s|d)?\b/.test(t)) {
+        const invs = recordData.invoices(ROWS);
+        return {
+          text: `${invs.length} invoices have been sent for ${fmt(totals.amountInvoiced)}. ${fmt(totals.remainingToInvoice)} is left to invoice.`,
+          sections: [
+            { title: 'Invoices', rows: invs.map(v => ({ label: v.label, value: fmt(v.total) })) },
+            { rows: [{ label: 'Client price', value: fmt(totals.revisedOwnerPrice) }, { label: 'Invoiced so far', value: fmt(totals.amountInvoiced) }, { label: 'Left to invoice', value: fmt(totals.remainingToInvoice), strong: true }] },
+          ],
+          calc: [[{ label: 'Client price', value: fmt(totals.revisedOwnerPrice) }, { op: '−', label: 'Invoiced so far', value: fmt(totals.amountInvoiced) }, { op: '=', label: 'Left to invoice', value: fmt(totals.remainingToInvoice), strong: true }]],
+        };
+      }
+    }
     const hit = ROWS.find(r => t.includes(r.code.toLowerCase()));
     if (hit) {
       const d = hit.projectedCosts - hit.revisedBudgetCosts;
@@ -406,10 +487,13 @@ export default function JobCostingBudget({ onBack }: { onBack?: () => void; onOp
   };
   const fmtOver = (n: number) => '−' + fmt(n);
   const scopeJobs = scope.kind === 'all' ? JOBS : scope.kind === 'pick' ? JOBS.filter(j => scope.ids.includes(j.id)) : null;
-  const answerScoped = (q: string): AiReply => {
+  const answerScoped = (q: string, forceAll = false): AiReply => {
     const t = q.toLowerCase();
-    if (scopeJobs) {
-      const label = scope.kind === 'all' ? `Based on all ${JOBS.length} open jobs` : `Based on ${scopeJobs.length} selected job${scopeJobs.length === 1 ? '' : 's'}`;
+    const allJobs = forceAll || scope.kind === 'all';
+    const jobsInScope = forceAll ? JOBS : scopeJobs;
+    if (jobsInScope) {
+      const scopeJobs = jobsInScope;
+      const label = allJobs ? `Based on all ${JOBS.length} open jobs` : `Based on ${scopeJobs.length} selected job${scopeJobs.length === 1 ? '' : 's'}`;
       const actions = [{ label: `Ask about ${currentJob.name} only`, run: () => { setScope({ kind: 'job' }); chat.addDivider(`Asking about ${currentJob.name}`); } }];
       if (/invoice|bill/.test(t)) {
         const list = [...scopeJobs].sort((a, b) => JOB_STATS[b.id].remainingToInvoice - JOB_STATS[a.id].remainingToInvoice);
@@ -418,18 +502,25 @@ export default function JobCostingBudget({ onBack }: { onBack?: () => void; onOp
       }
       if (/over|budget|profit|why|margin|cost|variance|job/.test(t)) {
         const list = scopeJobs.filter(j => JOB_STATS[j.id].overBy > 0).sort((a, b) => JOB_STATS[b.id].overBy - JOB_STATS[a.id].overBy);
-        if (!list.length) return { text: `None of the ${scopeJobs.length} ${scope.kind === 'all' ? 'open ' : ''}jobs are over budget right now.`, scope: label, actions };
+        if (!list.length) return { text: `None of the ${scopeJobs.length} ${allJobs ? 'open ' : ''}jobs are over budget right now.`, scope: label, actions };
         const total = list.reduce((a, j) => a + JOB_STATS[j.id].overBy, 0);
-        return { text: `${list.length} of ${scopeJobs.length} ${scope.kind === 'all' ? 'open ' : ''}jobs are over budget, ${fmt(total)} in all.`, hint: 'Select a job to open it.', scope: label, actions, calc: [sumRows(list.map(j => ({ label: j.name, n: JOB_STATS[j.id].overBy })), 'Total over budget', fmt)], jobs: list.map(j => ({ id: j.id, name: j.name, value: fmtOver(JOB_STATS[j.id].overBy), bad: true })) };
+        return { text: `${list.length} of ${scopeJobs.length} ${allJobs ? 'open ' : ''}jobs are over budget, ${fmt(total)} in all.`, hint: 'Select a job to open it.', scope: label, actions, calc: [sumRows(list.map(j => ({ label: j.name, n: JOB_STATS[j.id].overBy })), 'Total over budget', fmt)], jobs: list.map(j => ({ id: j.id, name: j.name, value: fmtOver(JOB_STATS[j.id].overBy), bad: true })) };
       }
       return { text: 'Across several jobs I can compare budget variance and what is left to invoice. Try one of the suggestions.', scope: label, actions };
     }
     if (/\b(jobs|every job|all jobs|across)\b/.test(t)) {
-      return { text: `That sounds like a question about more than one job, and I only looked at ${currentJob.name}. I can look across all ${JOBS.length} open jobs instead.`, scope: `Based on ${currentJob.name}`, actions: [{ label: `Ask across all ${JOBS.length} open jobs`, run: () => { setScope({ kind: 'all' }); chat.send(q); } }] };
+      setScope({ kind: 'all' }); chat.addDivider(`Asking across all ${JOBS.length} open jobs`);
+      return answerScoped(q, true);
     }
     const r = answer(q);
     const o = typeof r === 'string' ? { text: r } : r;
-    return { ...o, scope: `Based on ${currentJob.name}` };
+    // The sources under the answer replace automatic grid highlights: selecting one highlights its cell.
+    const recs = jobId === 'sample' ? allRecords(ROWS) : [];
+    const cite = (rows: { label: string; value: string }[]) => rows.map(r => { const rec = recs.find(x => x.label === r.label); if (rec) return { ...r, source: rec }; const code = /^(\d{4})\b/.exec(r.label)?.[1]; const row = code ? ROWS.find(x => x.code === code) : undefined; return row ? { ...r, source: { kind: 'cost_code' as const, id: row.code, code: row.code, label: r.label } } : r; });
+    const prose = [o.text, o.why, ...(o.suggest ?? [])].join('\n');
+    const cites: Source[] = ROWS.filter(r => prose.includes(`${r.code} ${r.name}`)).map(r => ({ kind: 'cost_code' as const, id: r.code, code: r.code, label: `${r.code} ${r.name}` }));
+    cites.push(...recordsMentioned(prose, ROWS, jobId === 'sample'));
+    return { ...o, cites, highlights: undefined, scope: `Based on ${currentJob.name}`, sections: o.sections?.map(sec => ({ ...sec, rows: cite(sec.rows) })) };
   };
 
   // Switching jobs (picker or an answer row) keeps the thread, marks the change, and drops stale highlights.
@@ -440,7 +531,7 @@ export default function JobCostingBudget({ onBack }: { onBack?: () => void; onOp
     setScope({ kind: 'job' });
     setPageAll(false);
     setAiFilter({ over: false, category: null });
-    setViewResult(null); setManualHl([]); setCellPop(null); setExpanded(new Set()); setSearch(''); setDetailRow(null);
+    setViewResult(null); setManualHl([]); setCellPop(null); setSearch(''); setDetailRow(null);
     if (announce && chat.messages.length > 0) { chat.addDivider(`Now asking about ${next.name}`); }
     setHlDismissedAt(chat.messages.length + 1);
   };
@@ -496,6 +587,36 @@ export default function JobCostingBudget({ onBack }: { onBack?: () => void; onOp
     leading: <ScopeChip jobs={JOBS} currentName={currentJob.name} scope={scope} currentId={jobId} onChange={aiVariant === 'cell' ? undefined : setScope} />,
     selectJob: (id) => switchJob(id, true),
     hlDismissedAt,
+    sourceCard: (src) => cardFor(src, ROWS),
+    highlightCodes: (codes) => {
+      setView('all'); setSearch(''); setAiFilter({ over: false, category: null });
+      setCollapsedCats(prev => { const n = new Set(prev); ROWS.filter(r => codes.includes(r.code)).forEach(r => n.delete(r.category)); return n; });
+      setTagHl(null); setManualHl([]); setRowHl(codes);
+      if (window.innerWidth <= 768) setAiOpen(false);
+      requestAnimationFrame(() => requestAnimationFrame(() => document.querySelector(`.jcb-table tr[data-code="${codes[0]}"]`)?.scrollIntoView({ block: 'center', behavior: 'smooth' })));
+    },
+    previewSource: (src) => {
+      if (!src?.code) { setRowHl([]); setTagHl(null); return; }
+      const row = ROWS.find(r => r.code === src.code);
+      setView('all'); setSearch(''); setAiFilter({ over: false, category: null });
+      if (row) setCollapsedCats(prev => { const n = new Set(prev); n.delete(row.category); return n; });
+      setTagHl(null); setManualHl([]); setRowHl([src.code]);
+      // The row opens with the card, so the related records the card links to are already on screen.
+      setExpanded(prev => new Set(prev).add(src.code!));
+      // Wait for the category to expand, then glide the row to the middle of the grid. No horizontal jump for a row.
+      requestAnimationFrame(() => requestAnimationFrame(() => document.querySelector(`.jcb-table tr[data-code="${src.code}"]`)?.scrollIntoView({ block: 'center', behavior: 'smooth' })));
+    },
+    openSource: (src, asEntity) => {
+      setView('all'); setSearch(''); setTagHl(null); setAiFilter({ over: false, category: null });
+      const row = ROWS.find(r => r.code === src.code);
+      if (row) {
+        setCollapsedCats(prev => { const n = new Set(prev); n.delete(row.category); return n; });
+        if (src.kind !== 'job_total') setExpanded(prev => new Set(prev).add(row.code));
+      }
+      // A record (bill, PO, change order) highlights its own line in the expanded row. A cost code highlights its cells.
+      if (src.kind === 'cost_code' || src.kind === 'job_total') { setTagHl(null); setRowHl([]); setManualHl(cellsFor(src) as Highlight[]); window.setTimeout(scrollToHl, 120); }
+      else { setEntity(asEntity ? src : null); setManualHl([]); setRowHl([]); setTagHl(`${src.kind}:${src.id}`); window.setTimeout(() => { const c = document.querySelector('.jcb-table .jcb-tag-hl'); if (c) revealCell(c); }, 150); }
+    },
     history: { threads, currentJobId: jobId, newChat, restore: restoreChat, remove: (id) => setThreads(ts => ts.filter(x => x.id !== id)) },
   };
   const chat = useBudgetChat(answerScoped, showHighlights, chatUi);
@@ -503,7 +624,7 @@ export default function JobCostingBudget({ onBack }: { onBack?: () => void; onOp
   const firstVariant = useRef(true);
   useEffect(() => {
     if (firstVariant.current) { firstVariant.current = false; return; }
-    setAiOpen(false); chat.reset(); setAiFilter({ over: false, category: null }); setViewResult(null); setManualHl([]); setCellPop(null); setExpanded(new Set());
+    setAiOpen(false); chat.reset(); setAiFilter({ over: false, category: null }); setViewResult(null); setManualHl([]); setCellPop(null);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [aiVariant]);
   const lastAi = [...chat.messages].reverse().find(m => m.role === 'ai');
@@ -816,15 +937,13 @@ export default function JobCostingBudget({ onBack }: { onBack?: () => void; onOp
                   const ctt = cttFor(r);
                   return (
                     <Fragment key={r.code}>
-                    <tr data-code={r.code}>
+                    <tr data-code={r.code} className={rowHl.includes(r.code) ? 'jcb-row-hl' : undefined}>
                       <td className="jcb-col-code">
                         <div className="jcb-col-code-inner jcb-col-code-nested">
                           <input type="checkbox" className="jcb-check" aria-label={`Select ${r.code}`} />
-                          {isCell ? (
-                            <button type="button" className="jcb-row-toggle" aria-expanded={expanded.has(r.code)} aria-label={`AI breakdown for ${r.code}`} onClick={() => toggleExpanded(r.code)}>
-                              <BdsIcon name={expanded.has(r.code) ? 'chevron-down' : 'chevron-right'} size={14} className="jcb-blue" />
-                            </button>
-                          ) : <BdsIcon name="chevron-right" size={14} className="jcb-blue" />}
+                          <button type="button" className="jcb-row-toggle" aria-expanded={expanded.has(r.code)} aria-label={`${expanded.has(r.code) ? 'Collapse' : 'Expand'} ${r.code}`} onClick={() => toggleExpanded(r.code)}>
+                            <BdsIcon name={expanded.has(r.code) ? 'chevron-down' : 'chevron-right'} size={14} className="jcb-blue" />
+                          </button>
                           <span className="jcb-code-line"><span className="jcb-code-num">{r.code}</span> - <span className="jcb-code-name">{r.name}</span></span>
                         </div>
                       </td>
@@ -843,11 +962,12 @@ export default function JobCostingBudget({ onBack }: { onBack?: () => void; onOp
                       <td className="jcb-num">{fmt(r.revisedOwnerPrice - r.projectedCosts)}</td>
                       <td className="jcb-num">{r.revisedOwnerPrice ? fmtPct(((r.revisedOwnerPrice - r.projectedCosts) / r.revisedOwnerPrice) * 100) : '--'}</td>
                     </tr>
-                    {isCell && expanded.has(r.code) && (
-                      <tr className="jcb-expand-row">
-                        <td colSpan={15}><RowBreakdown row={r} onAsk={askAi} /></td>
+                    {expanded.has(r.code) && breakdownFor(r, jobId === 'sample', ROWS).map((slot, i) => (
+                      <tr key={i} className="jcb-tag-row" data-parent={r.code}>
+                        <td className="jcb-col-code" />
+                        {(['orig','rev','com','act','bv','gap','inv','end'] as (BreakdownCol | 'gap' | 'end')[]).map(k => k === 'gap' ? <td key={k} colSpan={5} /> : k === 'end' ? <td key={k} colSpan={3} /> : <td key={k} className={'jcb-tag-cell' + (slot[k]?.source && tagHl === `${slot[k]!.source!.kind}:${slot[k]!.source!.id}` ? ' jcb-tag-hl' : '')}>{slot[k] && <TagChip tag={slot[k]!} card={(slot[k]!.source && { ...cardFor(slot[k]!.source!, ROWS)!, hint: undefined }) || { title: slot[k]!.title, amount: money2(slot[k]!.amount), sub: `${KIND_LABEL[slot[k]!.kind]} on ${r.code} ${r.name}` }} onSelect={() => { const sc = slot[k]!.source; if (sc) chatUi.openSource?.(sc, true); else setTagHl(null); }} />}</td>)}
                       </tr>
-                    )}
+                    ))}
                     </Fragment>
                   );
                 })}
@@ -879,6 +999,77 @@ export default function JobCostingBudget({ onBack }: { onBack?: () => void; onOp
       </>)}
 
     </div>
+    {entity && entity.kind === 'bill' && billSeed(entity, ROWS) && <BillsPage key={entity.id} jobName={currentJob.name} record={{ ...billSeed(entity, ROWS)!, job: currentJob.name }} onClose={() => setEntity(null)} />}
+    {entity && entity.kind === 'change_order' && coSeed(entity, ROWS) && <div style={{ position: 'fixed', inset: 0, zIndex: 90, overflowY: 'auto', background: '#f1f5f9' }}><ChangeOrderPage seed={coSeed(entity, ROWS)!} onBack={() => setEntity(null)} /></div>}
+    {entity && entity.kind === 'invoice' && invoiceSeed(entity, ROWS) && <InvoiceRecordModal key={entity.id} seed={invoiceSeed(entity, ROWS)!} jobName={currentJob.name} onClose={() => setEntity(null)} />}
+    {entity && entity.kind === 'allowance' && allowancePanel(entity, ROWS) && (() => { const a = allowancePanel(entity, ROWS)!; return (
+      <aside className="jcb-allow" aria-label={a.name}>
+        <button type="button" className="jcb-allow-x" aria-label="Close" onClick={() => setEntity(null)}>×</button>
+        <h2>{a.name}</h2>
+        <span className={'jcb-allow-status' + (a.status === 'Complete' ? ' is-done' : '')}>{a.status}</span>
+        <div className="jcb-allow-amt">{money2(a.amount)}</div>
+        <h3>Details</h3>
+        <div className="jcb-allow-label">Description</div><div className="jcb-allow-val">--</div>
+        <div className="jcb-allow-label">Internal notes</div><div className="jcb-allow-val">--</div>
+        <h3>Client choice</h3>
+        <p className="jcb-allow-help">Selections on this cost code draw against the allowance.</p>
+        <h3>Price</h3>
+        <div className="jcb-allow-card"><span>{a.costCode}</span><strong>{money2(a.amount)}</strong></div>
+        <h3>Options ({a.options.length})</h3>
+        {a.options.map(o => (
+          <button key={o.id} type="button" className="jcb-allow-card jcb-allow-opt" onClick={() => chatUi.openSource?.(o.source, true)}>
+            <span><span className="jcb-allow-optname">{o.title}</span><span className={'jcb-allow-status' + (o.approved ? ' is-done' : '')}>{o.approved ? 'Approved' : 'Pending'}</span><span className="jcb-allow-optamt">{money2(o.amount)}</span></span>
+            <span aria-hidden>›</span>
+          </button>
+        ))}
+      </aside>); })()}
+    {entity && entity.kind === 'selection' && selectionPage(entity, ROWS) && (() => { const v = selectionPage(entity, ROWS)!; const over = v.allowance !== undefined ? v.amount - v.allowance : 0; const pct = v.allowance ? Math.min(100, (v.amount / v.allowance) * 100) : 0; return (
+      <div className="jcb-selm" role="dialog" aria-modal="true" aria-label={`Selection ${v.number}`}>
+        <button type="button" className="jcb-selm-x" aria-label="Close" onClick={() => setEntity(null)}>×</button>
+        <div className="jcb-selm-head"><h1>Selection {v.number} - {v.title}</h1><span className={'jcb-allow-status' + (v.approved ? ' is-done' : '')}>{v.approved ? 'Approved' : 'Pending'}</span></div>
+        <div className="jcb-selm-body">
+          <div className="jcb-selm-cols">
+            <section>
+              <h3>Details</h3>
+              <div className="jcb-allow-label">Due date</div><div className="jcb-allow-val">--</div>
+              <div className="jcb-allow-label">Description</div><div className="jcb-allow-val">{v.description}</div>
+              {v.group && <><div className="jcb-allow-label">Group</div><button type="button" className="jcb-selm-chip" onClick={() => v.allowanceSource && chatUi.openSource?.(v.allowanceSource, true)}>{v.group}</button></>}
+              {v.allowance !== undefined && <>
+                <div className="jcb-selm-allow"><span>Allowance</span><strong>{money2(v.allowance)}</strong></div>
+                <div className="jcb-selm-bar"><div style={{ width: `${pct}%`, background: over > 0 ? '#dc2626' : '#0065db' }} /></div>
+                <div className="jcb-selm-barnote"><span>{money2(v.amount)} approved</span><span>{over === 0 ? 'On allowance' : `${money2(Math.abs(over))} ${over > 0 ? 'over' : 'under'}`}</span></div>
+              </>}
+              <div className="jcb-selm-two"><div><div className="jcb-allow-label">Category</div><div className="jcb-allow-val">None</div></div><div><div className="jcb-allow-label">Location</div><div className="jcb-allow-val">None</div></div></div>
+            </section>
+            <section><h3>Images and attachments</h3><button type="button" className="btn btn-s">Add</button> <button type="button" className="btn btn-s">Create new doc</button></section>
+          </div>
+          <h3>Price details</h3>
+          <table className="jcb-selm-table"><thead><tr><th>Items</th><th>Description</th><th>Quantity</th><th>Unit</th><th>Unit cost</th><th>Cost type</th><th>Builder cost</th><th>Markup</th></tr></thead>
+            <tbody><tr><td><strong>{v.title.toLowerCase()}</strong><div>{v.costCode}</div></td><td>--</td><td>1.0000</td><td>--</td><td>{money2(v.amount)}</td><td>None</td><td><strong>{money2(v.amount)}</strong></td><td>0.00%</td></tr></tbody>
+            <tfoot><tr><td colSpan={6}>Totals</td><td>{money2(v.amount)}</td><td>$0.00</td></tr></tfoot></table>
+          <div className="jcb-selm-total">Total price: {money2(v.amount)}</div>
+        </div>
+      </div>); })()}
+    {entity && !(entity.kind === 'bill' && billSeed(entity, ROWS)) && !(entity.kind === 'change_order' && coSeed(entity, ROWS)) && !(entity.kind === 'allowance' && allowancePanel(entity, ROWS)) && !(entity.kind === 'selection' && selectionPage(entity, ROWS)) && !(entity.kind === 'invoice' && invoiceSeed(entity, ROWS)) && (() => { const c = cardFor(entity, ROWS, true); return c ? (
+        <div className="jcb-entity-backdrop" onMouseDown={(e) => { if (e.target === e.currentTarget) setEntity(null); }}>
+          <div className="jcb-entity" role="dialog" aria-modal="true" aria-label={c.title}>
+            <div className="jcb-entity-head"><div><div className="jcb-entity-kind">{ENTITY_NAME[entity.kind]}</div>{ENTITY_PAGE[entity.kind]
+              ? <a className="jcb-entity-title jcb-entity-link" href={`${window.location.pathname}${window.location.search}#${ENTITY_PAGE[entity.kind]}`} target="_blank" rel="noreferrer" title={`Open ${ENTITY_NAME[entity.kind].toLowerCase()}`}>{c.title}</a>
+              : <div className="jcb-entity-title">{c.title}</div>}</div><button type="button" className="ba-src-x" aria-label="Close" onClick={() => setEntity(null)}>×</button></div>
+            {c.amount && <div className="ba-src-amt">{c.amount}</div>}
+            {c.lines?.map(l => <div key={l.label} className="ba-src-line"><span>{l.label}{l.value ? ': ' : ''}</span>{l.value}</div>)}
+            {c.sub && <div className="ba-src-sub">{c.sub}</div>}
+            {c.note && <div className="ba-src-note">{c.note}</div>}
+            {c.sections?.map((sec, n) => (
+              <div key={n} className="ba-src-sec">
+                {sec.title && <div className="ba-src-sectitle">{sec.title}</div>}
+                {sec.rows.map(r => <div key={r.label} className={'ba-src-row' + (r.strong ? ' is-strong' : '')}><span>{r.source ? <button type="button" className="ba-src-link" onClick={() => chatUi.openSource?.(r.source!, true)}>{r.label}</button> : r.label}{r.sub && <span className="ba-src-rowsub">{r.sub}</span>}</span><span>{r.value}</span></div>)}
+                {sec.after?.map(r => <div key={r.label} className={'ba-src-row' + (r.strong ? ' is-strong' : '')}><span>{r.label}</span><span>{r.value}</span></div>)}
+              </div>
+            ))}
+            
+          </div>
+        </div>) : null; })()}
     {detailRow && (
       <CostDetailPanel
         row={detailRow}

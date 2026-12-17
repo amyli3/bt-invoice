@@ -27,6 +27,8 @@ interface Props {
   onApprove?: (invoiceTarget?: COInvoiceTarget, lineItems?: LineItem[], coTitle?: string) => void;
   overages?: OverageItem[];
   coId?: string | null;
+  /* Opened from a budget record: the page shows that change order instead of the demo one. */
+  seed?: { number: string; title: string; statusLabel: string; approved: boolean; items: { description: string; costType: string; amount: number }[] };
 }
 
 const COST_CODE_LABELS: Record<string, string> = {
@@ -64,10 +66,10 @@ function formatInvoiceOption(inv: { invoiceNumber: string; title: string; status
 
 const SHOW_EXISTING_INVOICE_OPTION = true;
 
-export default function ChangeOrderPage({ onBack, onApprove, overages, coId }: Props) {
+export default function ChangeOrderPage({ onBack, onApprove, overages, coId, seed }: Props) {
   const [mode, setMode] = useState<'flatFee' | 'lineItems'>('lineItems');
   const [notesTab, setNotesTab] = useState<'internal' | 'subvendor' | 'client'>('internal');
-  const [status, setStatus] = useState<'draft' | 'approved'>('draft');
+  const [status, setStatus] = useState<'draft' | 'approved'>(seed?.approved ? 'approved' : 'draft');
   const [toast, setToast] = useState<string | null>(null);
   const [invoiceUponApproval, setInvoiceUponApproval] = useState(false);
   const [targetKind, setTargetKind] = useState<'new' | 'new-progress' | 'existing'>('existing');
@@ -121,10 +123,12 @@ export default function ChangeOrderPage({ onBack, onApprove, overages, coId }: P
 
   // Determine which CO to show
   const isCO3 = coId === 'co-3';
-  const coTitle = isCO3 ? 'Change Order CO-0003' : coId === 'co-2' ? 'Change Order CO-0002' : 'Change Order CO-0001';
+  const coTitle = seed ? `Change Order CO-${seed.number.padStart(4, '0')}` : isCO3 ? 'Change Order CO-0003' : coId === 'co-2' ? 'Change Order CO-0002' : 'Change Order CO-0001';
 
   // Line item data
-  const lineItems = isCO3
+  const lineItems = seed
+    ? seed.items.map((it, i) => ({ id: String(i + 1), description: it.description, costType: it.costType, unitCost: it.amount, quantity: 1, unit: 'LS', builderCost: it.amount, markup: 0, clientPrice: it.amount }))
+    : isCO3
     ? CO3_LINE_ITEMS
     : (overages && overages.length > 0)
       ? overages.map((o, i) => ({
@@ -173,7 +177,7 @@ export default function ChangeOrderPage({ onBack, onApprove, overages, coId }: P
                   fontSize: 11, padding: '2px 10px', borderRadius: 10, fontWeight: 500,
                   background: status === 'approved' ? '#dcfce7' : '#f1f5f9',
                   color: status === 'approved' ? '#15803d' : '#64748b',
-                }}>{status === 'approved' ? 'Approved' : 'Draft'}</span>
+                }}>{seed ? seed.statusLabel : status === 'approved' ? 'Approved' : 'Draft'}</span>
               </div>
               <button onClick={onBack} style={{ background: 'none', border: 'none', color: '#0065db', cursor: 'pointer', fontSize: 13, fontFamily: 'inherit', padding: 0, display: 'flex', alignItems: 'center', gap: 4 }}>
                 <svg width="12" height="12" viewBox="0 0 12 12" fill="none"><path d="M7.5 2.5l-4 3.5 4 3.5" stroke="#0065db" strokeWidth="1.3" strokeLinecap="round" strokeLinejoin="round"/></svg>
@@ -228,12 +232,12 @@ export default function ChangeOrderPage({ onBack, onApprove, overages, coId }: P
             <div style={{ display: 'flex', gap: 16, marginBottom: 16 }}>
               <div>
                 <label style={lbl}>Title *</label>
-                <input style={inp} defaultValue="Change order #1" />
+                <input style={inp} defaultValue={seed ? seed.title : "Change order #1"} />
               </div>
               <div style={{ width: 80 }}>
                 <label style={lbl}>ID#</label>
                 <div style={{ display: 'flex', gap: 4 }}>
-                  <input style={{ ...inp, width: 50 }} defaultValue="001" />
+                  <input style={{ ...inp, width: 50 }} defaultValue={seed ? seed.number : "001"} />
                   <button style={{ padding: '4px 6px', border: '1px solid #e2e8f0', borderRadius: 4, background: 'white', cursor: 'pointer', fontSize: 11, color: '#64748b' }}>
                     <svg width="12" height="12" viewBox="0 0 12 12" fill="none"><circle cx="6" cy="6" r="5" stroke="currentColor" strokeWidth="1"/><path d="M6 4v2.5M6 8.5v.5" stroke="currentColor" strokeWidth="1" strokeLinecap="round"/></svg>
                   </button>
