@@ -342,7 +342,7 @@ function CitedLabel({ source, label, card, open, preview }: { source: Source; la
   const c = full;
   return (
     <>
-      <button type="button" className="ba-cite" onMouseEnter={e => show(e.currentTarget)} onFocus={e => show(e.currentTarget)} onMouseLeave={closeSoon} onBlur={closeSoon} onClick={() => { if (!isCode) { closeCard(); open(source); return; } if (pinned) closeCard(); else if (tip && c) setPinned(true); else setTip(null); preview?.(source); }}>{label}</button>
+      <button type="button" className="ba-cite" onMouseEnter={e => show(e.currentTarget)} onFocus={e => show(e.currentTarget)} onMouseLeave={closeSoon} onBlur={closeSoon} onClick={() => { if (pinned) closeCard(); else if (tip && c) setPinned(true); else setTip(null); if (isCode) preview?.(source); else open(source); }}>{label}</button>
       {tip && c && <SourceCardView card={{ ...c, hint: undefined }} x={tip.x} y={tip.y} below={tip.below} onEnter={full && c === full ? keepOpen : undefined} onLeave={closeSoon} onClose={pinned ? closeCard : undefined} onOpenSource={full && c === full ? (s => { if (s.kind === 'cost_code') { setPinned(true); open(s); } else { closeCard(); (open as (s: Source, entity?: boolean) => void)(s, true); } }) : undefined} titleSource={full && c === full && !isCode ? source : undefined} />}
     </>
   );
