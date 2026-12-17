@@ -7,7 +7,7 @@ import BillsPage from './BillsPage';
 import ChangeOrderPage from './ChangeOrderPage';
 import InvoiceRecordModal from './InvoiceRecordModal';
 import { AiViewBar, CellPopover, JobRail, InsightsFlyout, buildInsights, explainCategory, explainRow, type Explain, type Insight, type PopPos } from './BudgetAiVariants';
-import { recordsMentioned, allRecords, recordData, bulkBills, bulkBillSource, breakdownFor, cellsFor, cardFor, billSeed, coSeed, invoiceSeed, allowancePanel, selectionPage, ENTITY_NAME, type Source, type SourceCard, type BreakdownCol, type BreakdownTag } from '../budgetSources';
+import { recordsMentioned, allRecords, recordData, bulkBills, bulkBillSource, breakdownFor, cellsFor, cardFor, billSeed, coSeed, invoiceSeed, poPage, allowancePanel, selectionPage, ENTITY_NAME, type Source, type SourceCard, type BreakdownCol, type BreakdownTag } from '../budgetSources';
 import { MARKUP_PCT, type BudgetRow } from '../jcbMockData';
 import { JOBS, rowsForJob, statsForJob } from '../jcbJobs';
 import { useReviewSettings } from '../reviewSettings';
@@ -607,6 +607,8 @@ export default function JobCostingBudget({ onBack }: { onBack?: () => void; onOp
       requestAnimationFrame(() => requestAnimationFrame(() => document.querySelector(`.jcb-table tr[data-code="${src.code}"]`)?.scrollIntoView({ block: 'center', behavior: 'smooth' })));
     },
     openSource: (src, asEntity) => {
+      // Opening a record closes any source card that is still open, so a card never sits on top of the record.
+      if (asEntity) window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }));
       setView('all'); setSearch(''); setTagHl(null); setAiFilter({ over: false, category: null });
       const row = ROWS.find(r => r.code === src.code);
       if (row) {
@@ -677,6 +679,8 @@ export default function JobCostingBudget({ onBack }: { onBack?: () => void; onOp
     }, 700);
   };
   const panelOpen = usesPanel && aiOpen;
+  // Closing the agent also clears what it highlighted in the grid.
+  const closeAgent = () => { setAiOpen(false); setManualHl([]); setRowHl([]); setTagHl(null); setCellPop(null); setHlDismissedAt(chat.messages.length); };
   const railBefore = useRef(true);
   const prevPanel = useRef(false);
   useEffect(() => {
@@ -722,7 +726,7 @@ export default function JobCostingBudget({ onBack }: { onBack?: () => void; onOp
   const cttFor = (r: BudgetRow) => r.projectedCosts - r.actualCosts;
 
   return (
-    <div className={`jcb-shell ${usesPanel && aiOpen ? 'has-panel' : ''}`} style={{ '--jcb-nav-h': `${navH}px` } as React.CSSProperties}>
+    <div className={`jcb-shell ${usesPanel && aiOpen ? 'has-panel' : ''} ${entity?.kind === 'allowance' && allowancePanel(entity, ROWS) ? 'has-allow' : ''}`} style={{ '--jcb-nav-h': `${navH}px` } as React.CSSProperties}>
     <JobRail
       jobs={JOBS}
       currentId={jobId}
@@ -999,11 +1003,43 @@ export default function JobCostingBudget({ onBack }: { onBack?: () => void; onOp
       </>)}
 
     </div>
-    {entity && entity.kind === 'bill' && billSeed(entity, ROWS) && <BillsPage key={entity.id} jobName={currentJob.name} record={{ ...billSeed(entity, ROWS)!, job: currentJob.name }} onClose={() => setEntity(null)} />}
-    {entity && entity.kind === 'change_order' && coSeed(entity, ROWS) && <div style={{ position: 'fixed', inset: 0, zIndex: 90, overflowY: 'auto', background: '#f1f5f9' }}><ChangeOrderPage seed={coSeed(entity, ROWS)!} onBack={() => setEntity(null)} /></div>}
+    {entity && entity.kind === 'bill' && billSeed(entity, ROWS) && <BillsPage key={entity.id} hideViewer jobName={currentJob.name} record={{ ...billSeed(entity, ROWS)!, job: currentJob.name }} onClose={() => setEntity(null)} />}
+    {entity && entity.kind === 'change_order' && coSeed(entity, ROWS) && <div className="jcb-copage" style={{ position: 'fixed', inset: '48px 0 0', zIndex: 90, overflowY: 'auto', background: '#f1f5f9' }}><ChangeOrderPage jobName={currentJob.name} seed={coSeed(entity, ROWS)!} onBack={() => setEntity(null)} /></div>}
     {entity && entity.kind === 'invoice' && invoiceSeed(entity, ROWS) && <InvoiceRecordModal key={entity.id} seed={invoiceSeed(entity, ROWS)!} jobName={currentJob.name} onClose={() => setEntity(null)} />}
+    {entity && entity.kind === 'purchase_order' && poPage(entity, ROWS) && (() => { const v = poPage(entity, ROWS)!; return (
+      <div className="jcb-selm jcb-pom" role="dialog" aria-modal="true" aria-label="Purchase order">
+        <button type="button" className="jcb-selm-x" aria-label="Close" onClick={() => setEntity(null)}>×</button>
+        <div className="jcb-selm-head"><div><div className="jcb-invm-job">{currentJob.name}</div><h1>Purchase order</h1></div></div>
+        <div className="jcb-pom-grid">
+          <div>
+            <section className="jcb-pom-sec"><h3>General information</h3>
+              <div className="jcb-pom-fields">
+                <label>Purchase order #<input className="fi" readOnly value={v.number} /></label>
+                <label>Title<input className="fi" readOnly value={v.title} /></label>
+                <label>Assigned to<input className="fi" readOnly value={v.vendor} /></label>
+                <label>Completion date<input className="fi" readOnly value={v.date} /></label>
+              </div>
+              <h3>Scope of work</h3><div className="jcb-pom-box" />
+              <h3>Plans and specs</h3><p className="jcb-allow-help">Save to add plans and specs</p>
+              <h3>Attachments</h3><button type="button" className="btn btn-s">Add</button> <button type="button" className="btn btn-s">Create new doc</button>
+              <h3>Variance</h3><label className="jcb-pom-check"><input type="checkbox" readOnly /> Mark as a variance PO</label>
+            </section>
+            <section className="jcb-pom-sec"><h3>Cost</h3>
+              <table className="jcb-selm-table"><thead><tr><th>Items</th><th>Cost code</th><th>Unit cost</th><th>Quantity</th><th>Unit</th><th>Builder cost</th></tr></thead>
+                <tbody><tr><td><strong>{v.title}</strong></td><td>{v.costCode}</td><td>{money2(v.amount)}</td><td>1</td><td>--</td><td><strong>{money2(v.amount)}</strong></td></tr></tbody>
+                <tfoot><tr><td colSpan={5}>Totals</td><td>{money2(v.amount)}</td></tr></tfoot></table>
+            </section>
+            <section className="jcb-pom-sec"><h3>Bills and lien waivers</h3>
+              {v.bills.length === 0 ? <p className="jcb-allow-help">No bills found</p>
+                : <table className="jcb-selm-table"><thead><tr><th>Bill</th><th>Status</th><th>Amount</th></tr></thead><tbody>{v.bills.map(b => <tr key={b.number}><td><button type="button" className="ba-src-link" onClick={() => chatUi.openSource?.(b.source, true)}>{b.number} - {v.title}</button></td><td>{b.status}</td><td>{money2(b.amount)}</td></tr>)}</tbody></table>}
+            </section>
+          </div>
+          <aside className="jcb-pom-side"><h3>Internal only</h3><div className="jcb-allow-label">Internal notes</div><div className="jcb-pom-box" /></aside>
+        </div>
+        <div className="jcb-invm-foot"><button type="button" className="btn btn-s" onClick={() => setEntity(null)}>Save</button><button type="button" className="btn btn-p" onClick={() => setEntity(null)}>Send</button></div>
+      </div>); })()}
     {entity && entity.kind === 'allowance' && allowancePanel(entity, ROWS) && (() => { const a = allowancePanel(entity, ROWS)!; return (
-      <aside className="jcb-allow" aria-label={a.name}>
+      <aside className="jcb-allow" aria-label={a.name} style={{ right: panelOpen ? 'var(--ba-w, 380px)' : 0 }}>
         <button type="button" className="jcb-allow-x" aria-label="Close" onClick={() => setEntity(null)}>×</button>
         <h2>{a.name}</h2>
         <span className={'jcb-allow-status' + (a.status === 'Complete' ? ' is-done' : '')}>{a.status}</span>
@@ -1050,7 +1086,7 @@ export default function JobCostingBudget({ onBack }: { onBack?: () => void; onOp
           <div className="jcb-selm-total">Total price: {money2(v.amount)}</div>
         </div>
       </div>); })()}
-    {entity && !(entity.kind === 'bill' && billSeed(entity, ROWS)) && !(entity.kind === 'change_order' && coSeed(entity, ROWS)) && !(entity.kind === 'allowance' && allowancePanel(entity, ROWS)) && !(entity.kind === 'selection' && selectionPage(entity, ROWS)) && !(entity.kind === 'invoice' && invoiceSeed(entity, ROWS)) && (() => { const c = cardFor(entity, ROWS, true); return c ? (
+    {entity && !(entity.kind === 'bill' && billSeed(entity, ROWS)) && !(entity.kind === 'change_order' && coSeed(entity, ROWS)) && !(entity.kind === 'allowance' && allowancePanel(entity, ROWS)) && !(entity.kind === 'selection' && selectionPage(entity, ROWS)) && !(entity.kind === 'invoice' && invoiceSeed(entity, ROWS)) && !(entity.kind === 'purchase_order' && poPage(entity, ROWS)) && (() => { const c = cardFor(entity, ROWS, true); return c ? (
         <div className="jcb-entity-backdrop" onMouseDown={(e) => { if (e.target === e.currentTarget) setEntity(null); }}>
           <div className="jcb-entity" role="dialog" aria-modal="true" aria-label={c.title}>
             <div className="jcb-entity-head"><div><div className="jcb-entity-kind">{ENTITY_NAME[entity.kind]}</div>{ENTITY_PAGE[entity.kind]
@@ -1077,7 +1113,7 @@ export default function JobCostingBudget({ onBack }: { onBack?: () => void; onOp
         onAsk={(q) => { setDetailRow(null); askAi(q); }}
       />
     )}
-    {usesPanel && aiOpen && <ChatSurface chat={chat} mode="panel" onClose={() => setAiOpen(false)} />}
+    {usesPanel && aiOpen && <ChatSurface chat={chat} mode="panel" onClose={closeAgent} />}
     {cellPop && (
       <CellPopover
         key={cellPop.spec.title}
@@ -1090,7 +1126,7 @@ export default function JobCostingBudget({ onBack }: { onBack?: () => void; onOp
     )}
     {aiVariant === 'bar' && !aiOpen && <FloatingBar chat={chat} setOpen={setAiOpen} />}
     {aiVariant === 'floating' && (aiOpen
-      ? <ChatSurface chat={chat} mode="floating" onClose={() => setAiOpen(false)} />
+      ? <ChatSurface chat={chat} mode="floating" onClose={closeAgent} />
       : <FloatingLauncher onClick={() => setAiOpen(true)} />)}
     </div>
   );

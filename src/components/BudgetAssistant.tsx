@@ -66,7 +66,7 @@ export function suggestionsFor(role: ViewerRole, contract: ContractType): string
     : ['How much is left to invoice?', 'What is my revised price?', 'What changed since the original budget?'];
   // Prototype testing: each starter opens a different source card (change orders with a pending one, selections and
   // allowance, an invoice with a long list, a variance bill, cost codes with a PO and bills behind them).
-  return ['Show me the change orders', 'Which selections are approved?', 'Show me the invoices', 'Which bills are marked as builder variance?', 'Why is 3100 Framing over budget?', 'Why is 6200 Interior trim & doors over budget?'];
+  return ['What change orders do I have on this job?', 'Which selections did the client approve?', 'What have I invoiced so far?', 'Which bills did I mark as builder variance?', 'Why is 3100 Framing over budget?', 'Why is 6200 Interior trim and doors over budget?'];
 }
 
 export const SUGGESTIONS = [
@@ -316,8 +316,12 @@ function CitedLabel({ source, label, card, open, preview }: { source: Source; la
   const [tip, setTip] = useState<{ x: number; y: number; below: boolean } | null>(null);
   // The card stays open while the pointer is on the chip or on the card, so a link inside it can be clicked.
   const inside = useRef(false); const closeTimer = useRef(0);
+  // Clicking the chip or a line in its card pins the card open until its close button is used. Hovering alone still closes it.
+  const [pinned, setPinned] = useState(false);
   const keepOpen = () => { inside.current = true; window.clearTimeout(closeTimer.current); };
-  const closeSoon = () => { inside.current = false; window.clearTimeout(closeTimer.current); closeTimer.current = window.setTimeout(() => { if (!inside.current) setTip(null); }, 220); };
+  const closeSoon = () => { inside.current = false; window.clearTimeout(closeTimer.current); closeTimer.current = window.setTimeout(() => { if (!inside.current && !pinnedRef.current) setTip(null); }, 220); };
+  const pinnedRef = useRef(false); pinnedRef.current = pinned;
+  const closeCard = () => { setPinned(false); setTip(null); };
   // A cost code has nothing to preview: selecting it takes you to its row. A record (change order, PO, bill) shows its card on hover or focus, and selecting it opens the record.
   const isCode = source.kind === 'cost_code' || source.kind === 'job_total';
   const show = (el: HTMLElement) => {
@@ -329,7 +333,7 @@ function CitedLabel({ source, label, card, open, preview }: { source: Source; la
   };
   useEffect(() => {
     if (!tip) return;
-    const k = (e: KeyboardEvent) => { if (e.key === 'Escape') setTip(null); };
+    const k = (e: KeyboardEvent) => { if (e.key === 'Escape') closeCard(); };
     window.addEventListener('keydown', k);
     return () => window.removeEventListener('keydown', k);
   }, [tip]);
@@ -338,8 +342,8 @@ function CitedLabel({ source, label, card, open, preview }: { source: Source; la
   const c = full;
   return (
     <>
-      <button type="button" className="ba-cite" onMouseEnter={e => show(e.currentTarget)} onFocus={e => show(e.currentTarget)} onMouseLeave={closeSoon} onBlur={closeSoon} onClick={() => { setTip(null); if (isCode) preview?.(source); else open(source); }}>{label}</button>
-      {tip && c && <SourceCardView card={{ ...c, hint: undefined }} x={tip.x} y={tip.y} below={tip.below} onEnter={full && c === full ? keepOpen : undefined} onLeave={closeSoon} onOpenSource={full && c === full ? (s => { setTip(null); (open as (s: Source, entity?: boolean) => void)(s, true); }) : undefined} titleSource={full && c === full && !isCode ? source : undefined} />}
+      <button type="button" className="ba-cite" onMouseEnter={e => show(e.currentTarget)} onFocus={e => show(e.currentTarget)} onMouseLeave={closeSoon} onBlur={closeSoon} onClick={() => { if (!isCode) { closeCard(); open(source); return; } if (pinned) closeCard(); else if (tip && c) setPinned(true); else setTip(null); preview?.(source); }}>{label}</button>
+      {tip && c && <SourceCardView card={{ ...c, hint: undefined }} x={tip.x} y={tip.y} below={tip.below} onEnter={full && c === full ? keepOpen : undefined} onLeave={closeSoon} onClose={pinned ? closeCard : undefined} onOpenSource={full && c === full ? (s => { if (s.kind === 'cost_code') { setPinned(true); open(s); } else { closeCard(); (open as (s: Source, entity?: boolean) => void)(s, true); } }) : undefined} titleSource={full && c === full && !isCode ? source : undefined} />}
     </>
   );
 }
@@ -351,6 +355,8 @@ export function SourceCardView({ card: c, x, y, below, onClose, action, onOpenSo
     const el = ref.current; if (!el) return;
     const h = el.offsetHeight;
     const top = Math.max(8, Math.min(below ? y : y - h, window.innerHeight - 8 - h));
+    const w = el.offsetWidth;
+    el.style.left = Math.max(8, Math.min(x, window.innerWidth - 8 - w)) + 'px';
     el.style.transform = 'none'; el.style.top = top + 'px';
   });
   return createPortal(

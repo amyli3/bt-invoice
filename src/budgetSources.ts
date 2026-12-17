@@ -168,7 +168,7 @@ function cardBody(s: Source, rows: BudgetRow[], full = false): SourceCard | null
       ...pos.flatMap(p => p.bills.map(b => ({ label: `Bill ${num(b.id)} · ${p.title}`, value: m2(b.amount), source: { kind: 'bill' as const, id: b.id, code: p.code, label: b.id } }))),
       ...VARIANCE_BILLS.filter(v => v.code === r.code).map(v => ({ label: `Bill ${num(v.id)} · ${v.title}`, value: m2(v.amount), source: { kind: 'bill' as const, id: v.id, code: v.code, label: v.id } })),
     ];
-    return { title: `${r.code} ${r.name}`, tip: diff > 0 ? `Over budget by ${m2(diff)}` : diff < 0 ? `Under budget by ${m2(-diff)}` : 'On budget', amount: nothing ? 'Nothing spent yet' : diff === 0 ? 'On budget' : m2(Math.abs(diff)),
+    return { title: `${r.code} ${r.name}`, tip: diff > 0 ? `Over budget by ${m2(diff)}` : diff < 0 ? `Under budget by ${m2(-diff)}` : 'On budget', amount: nothing || diff === 0 ? undefined : m2(Math.abs(diff)),
       sub: nothing || diff === 0 ? `Category: ${r.category}` : `${status} · Category: ${r.category}`,
       sections: [{ rows: [
         { label: 'Revised budget', value: m2(r.revisedBudgetCosts) },
@@ -387,4 +387,12 @@ export function invoiceSeed(s: Source, rows: BudgetRow[]) {
   const d = new Date(`${inv.date} 12:00`); const iso = isNaN(d.getTime()) ? '' : d.toISOString().split('T')[0];
   return { title: inv.title, invoiceNumber: num(inv.id), date: iso, dueDate: iso, paymentTerms: 'Due upon receipt', status: inv.status, datePaid: inv.status === 'Paid' ? iso : '',
     lineItems: invoiceLines(inv, rows).map((l, i) => ({ id: `${inv.id}-${i}`, description: l.label, costCode: '', costType: 'None', unitCost: l.amount, quantity: 1, unit: '--', markup: 0 })) };
+}
+
+/** What the Purchase order modal shows for a budget PO. */
+export function poPage(s: Source, rows: BudgetRow[]) {
+  if (s.kind !== 'purchase_order') return null;
+  const po = PURCHASE_ORDERS.find(x => x.id === s.id); if (!po) return null;
+  return { number: num(po.id), title: po.title, vendor: po.vendor, date: po.date, amount: po.amount, costCode: label(rows, po.code),
+    bills: po.bills.map(b => ({ number: num(b.id), amount: b.amount, status: b.status, source: { kind: 'bill' as const, id: b.id, code: po.code, label: b.id } })) };
 }

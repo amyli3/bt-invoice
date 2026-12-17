@@ -27,6 +27,7 @@ interface Props {
   onApprove?: (invoiceTarget?: COInvoiceTarget, lineItems?: LineItem[], coTitle?: string) => void;
   overages?: OverageItem[];
   coId?: string | null;
+  jobName?: string;
   /* Opened from a budget record: the page shows that change order instead of the demo one. */
   seed?: { number: string; title: string; statusLabel: string; approved: boolean; items: { description: string; costType: string; amount: number }[] };
 }
@@ -66,10 +67,8 @@ function formatInvoiceOption(inv: { invoiceNumber: string; title: string; status
 
 const SHOW_EXISTING_INVOICE_OPTION = true;
 
-export default function ChangeOrderPage({ onBack, onApprove, overages, coId, seed }: Props) {
-  const [mode, setMode] = useState<'flatFee' | 'lineItems'>('lineItems');
-  const [notesTab, setNotesTab] = useState<'internal' | 'subvendor' | 'client'>('internal');
-  const [status, setStatus] = useState<'draft' | 'approved'>(seed?.approved ? 'approved' : 'draft');
+export default function ChangeOrderPage({ onBack, onApprove, overages, coId, seed, jobName = 'Hargrove Residence' }: Props) {
+  const [status, setStatus] = useState<'draft' | 'pending' | 'approved' | 'declined'>(seed ? (seed.approved ? 'approved' : 'pending') : 'draft');
   const [toast, setToast] = useState<string | null>(null);
   const [invoiceUponApproval, setInvoiceUponApproval] = useState(false);
   const [targetKind, setTargetKind] = useState<'new' | 'new-progress' | 'existing'>('existing');
@@ -149,121 +148,120 @@ export default function ChangeOrderPage({ onBack, onApprove, overages, coId, see
 
   const subtotal = lineItems.reduce((s, i) => s + i.clientPrice, 0);
 
-  return (
-    <div style={{ fontFamily: "'Inter', sans-serif", background: '#f1f5f9', minHeight: '100%' }}>
-      {/* Breadcrumb bar */}
-      <div style={{
-        display: 'flex', alignItems: 'center', gap: 8, padding: '8px 24px',
-        background: 'white', borderBottom: '1px solid #e2e8f0', fontSize: 12, color: '#64748b',
-      }}>
-        <button onClick={onBack} style={{ background: 'none', border: 'none', color: '#0065db', cursor: 'pointer', fontSize: 12, fontFamily: 'inherit' }}>
-          Progress Invoice - OpenBook
-        </button>
-        <svg width="8" height="8" viewBox="0 0 8 8" fill="none"><path d="M2.5 1l3 3-3 3" stroke="#94a3b8" strokeWidth="1.2" strokeLinecap="round" strokeLinejoin="round"/></svg>
-        <span style={{ background: '#f1f5f9', padding: '2px 8px', borderRadius: 4, color: '#334155' }}>Preview</span>
-        <svg width="8" height="8" viewBox="0 0 8 8" fill="none"><path d="M2.5 1l3 3-3 3" stroke="#94a3b8" strokeWidth="1.2" strokeLinecap="round" strokeLinejoin="round"/></svg>
-        <span style={{ color: '#94a3b8' }}>change-order/1790345092024</span>
-      </div>
+  const isPending = status === 'pending';
+  const badge = { draft: ['Draft', '#f1f5f9', '#475569'], pending: ['Pending', '#fef3c7', '#92400e'], approved: ['Approved', '#dcfce7', '#15803d'], declined: ['Declined', '#fee2e2', '#b91c1c'] }[status];
+  const [menu, setMenu] = useState<null | 'add' | 'more'>(null);
+  const [tab, setTab] = useState<'details' | 'preview'>('details');
+  const [notes, setNotes] = useState({ internal: '', sub: '', client: '' });
+  const soon = (m: string) => { setMenu(null); setToast(m); };
+  const btn2: React.CSSProperties = { padding: '8px 16px', fontSize: 13, border: '1px solid #e2e8f0', borderRadius: 6, background: 'white', cursor: 'pointer', color: '#334155', fontFamily: 'inherit' };
+  const btnP: React.CSSProperties = { ...btn2, border: 'none', background: '#0065db', color: 'white', fontWeight: 600 };
+  const secT: React.CSSProperties = { fontSize: 16, fontWeight: 700, color: '#0f172a', margin: '0 0 12px' };
+  const sec: React.CSSProperties = { borderTop: '1px solid #e2e8f0', padding: '22px 0' };
+  const menuBox: React.CSSProperties = { position: 'absolute', right: 0, top: 'calc(100% + 4px)', minWidth: 200, background: 'white', border: '1px solid #e2e8f0', borderRadius: 8, boxShadow: '0 8px 24px rgba(15,23,42,.14)', padding: 4, zIndex: 20, textAlign: 'left' };
+  const menuItem: React.CSSProperties = { display: 'block', width: '100%', textAlign: 'left', padding: '8px 12px', fontSize: 13, background: 'none', border: 'none', borderRadius: 4, cursor: 'pointer', color: '#334155', fontFamily: 'inherit' };
+  const money = (v: number) => (v < 0 ? '-' : '') + '$' + fmt(Math.abs(v));
+  const COLS = ['Cost code', 'Description', 'Cost type', 'Unit cost', 'Qty', 'Unit', 'Builder cost', 'Markup', 'Unit price', 'Client price', 'Margin', 'Profit', '% Invoiced'];
 
-      {/* Main content card */}
-      <div style={{ maxWidth: 960, margin: '24px auto', background: 'white', borderRadius: 12, border: '1px solid #e2e8f0', boxShadow: '0 1px 3px rgba(0,0,0,0.04)' }}>
+  return (
+    <div style={{ fontFamily: "'Inter', sans-serif", background: '#f1f5f9', minHeight: '100%' }} onClick={() => menu && setMenu(null)}>
+      <div style={{ maxWidth: 1040, margin: '0 auto', background: 'white', minHeight: '100%', borderLeft: '1px solid #e2e8f0', borderRight: '1px solid #e2e8f0' }}>
         {/* Header */}
-        <div style={{ padding: '20px 28px', borderBottom: '1px solid #e2e8f0' }}>
-          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start' }}>
-            <div>
-              <div style={{ display: 'flex', alignItems: 'center', gap: 10, marginBottom: 4 }}>
-                <h1 style={{ fontSize: 20, fontWeight: 700, color: '#0f172a', margin: 0 }}>{coTitle}</h1>
-                <span style={{
-                  fontSize: 11, padding: '2px 10px', borderRadius: 10, fontWeight: 500,
-                  background: status === 'approved' ? '#dcfce7' : '#f1f5f9',
-                  color: status === 'approved' ? '#15803d' : '#64748b',
-                }}>{seed ? seed.statusLabel : status === 'approved' ? 'Approved' : 'Draft'}</span>
+        <div style={{ padding: '14px 28px 0', borderBottom: '1px solid #e2e8f0' }}>
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: 16 }}>
+            <div style={{ display: 'flex', gap: 12, alignItems: 'flex-start' }}>
+              <button onClick={onBack} aria-label="Back" style={{ background: 'none', border: 'none', cursor: 'pointer', padding: 6, marginTop: 4, color: '#334155' }}>
+                <svg width="18" height="18" viewBox="0 0 18 18" fill="none"><path d="M11 3.5L5.5 9l5.5 5.5" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round"/></svg>
+              </button>
+              <div>
+                <div style={{ fontSize: 13, color: '#475569' }}>{jobName}</div>
+                <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+                  <h1 style={{ fontSize: 22, fontWeight: 700, color: '#0f172a', margin: 0 }}>Change Order</h1>
+                  <span style={{ fontSize: 12, padding: '2px 10px', borderRadius: 10, fontWeight: 500, background: badge[1], color: badge[2] }}>{badge[0]}</span>
+                </div>
               </div>
-              <button onClick={onBack} style={{ background: 'none', border: 'none', color: '#0065db', cursor: 'pointer', fontSize: 13, fontFamily: 'inherit', padding: 0, display: 'flex', alignItems: 'center', gap: 4 }}>
-                <svg width="12" height="12" viewBox="0 0 12 12" fill="none"><path d="M7.5 2.5l-4 3.5 4 3.5" stroke="#0065db" strokeWidth="1.3" strokeLinecap="round" strokeLinejoin="round"/></svg>
-                Back
-              </button>
             </div>
-            <div style={{ display: 'flex', gap: 8 }}>
-              <button style={{ padding: '8px 16px', fontSize: 13, border: '1px solid #e2e8f0', borderRadius: 6, background: 'white', cursor: 'pointer', color: '#334155', fontFamily: 'inherit' }}>Cancel</button>
-              <button style={{ padding: '8px 16px', fontSize: 13, border: '1px solid #e2e8f0', borderRadius: 6, background: 'white', cursor: 'pointer', color: '#334155', fontFamily: 'inherit' }}>Save</button>
-              <button
-                onClick={handleApprove}
-                disabled={status === 'approved'}
-                style={{
-                  padding: '8px 16px', fontSize: 13, border: 'none', borderRadius: 6,
-                  background: status === 'approved' ? '#15803d' : '#0065db',
-                  color: 'white', cursor: status === 'approved' ? 'default' : 'pointer',
-                  fontWeight: 600, fontFamily: 'inherit',
-                  display: 'flex', alignItems: 'center', gap: 6,
-                }}
-              >
-                {status === 'approved' && (
-                  <svg width="14" height="14" viewBox="0 0 14 14" fill="none">
-                    <path d="M3 7.5l2.5 2.5 5.5-5.5" stroke="white" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"/>
-                  </svg>
+            <div style={{ display: 'flex', gap: 8, alignItems: 'center', position: 'relative' }} onClick={e => e.stopPropagation()}>
+              {status === 'draft' && <><button style={btn2} onClick={() => soon('Declined in the prototype')}>Decline</button><button style={btn2} onClick={handleApprove}>Approve</button></>}
+              {status === 'pending' && <><button style={btn2} onClick={() => soon('Declined in the prototype')}>Decline</button><button style={btn2} onClick={handleApprove}>Approve</button></>}
+              <div style={{ position: 'relative' }}>
+                <button style={btn2} onClick={() => setMenu(menu === 'add' ? null : 'add')}>Add to ▾</button>
+                {menu === 'add' && (
+                  <div style={menuBox}>
+                    {status === 'draft' && <button style={menuItem} onClick={() => soon('New bid package is not wired up')}>New bid package</button>}
+                    <button style={menuItem} onClick={() => soon('New schedule item is not wired up')}>New schedule item</button>
+                    <button style={menuItem} onClick={() => soon('New purchase order is not wired up')}>New purchase order</button>
+                    <button style={menuItem} onClick={() => soon('Existing purchase order is not wired up')}>Existing purchase order</button>
+                    {status === 'approved' && <><button style={menuItem} onClick={() => soon('New invoice is not wired up')}>New invoice</button><button style={menuItem} onClick={() => soon('Existing invoice is not wired up')}>Existing invoice</button></>}
+                  </div>
                 )}
-                {status === 'approved' ? 'Approved' : 'Approve'}
-              </button>
-              <button style={{ padding: '8px 16px', fontSize: 13, border: 'none', borderRadius: 6, background: '#0065db', color: 'white', cursor: 'pointer', fontWeight: 600, fontFamily: 'inherit', display: 'flex', alignItems: 'center', gap: 6 }}>
-                <svg width="14" height="14" viewBox="0 0 16 16" fill="none"><path d="M14 2L7.5 9 2 6" stroke="white" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round"/></svg>
-                Send
-              </button>
+              </div>
+              {status === 'approved' || status === 'declined'
+                ? <button style={btn2} onClick={() => soon('Edit is not wired up')}>Edit</button>
+                : <button style={btnP} onClick={() => soon(isPending ? 'Resent to the client' : 'Sent to the client')}>{isPending ? 'Resend' : 'Send'}</button>}
+              <div style={{ position: 'relative' }}>
+                <button style={btn2} aria-label="More" onClick={() => setMenu(menu === 'more' ? null : 'more')}>More ▾</button>
+                {menu === 'more' && (
+                  <div style={menuBox}>
+                    <button style={menuItem} onClick={() => soon('Print is not wired up')}>Print</button>
+                    {status !== 'draft' && <button style={menuItem} onClick={() => { setStatus('draft'); soon('Recalled to draft'); }}>Recall</button>}
+                    <button style={{ ...menuItem, color: '#b91c1c' }} onClick={() => soon('Delete is not wired up')}>Delete</button>
+                  </div>
+                )}
+              </div>
             </div>
           </div>
-
-          {/* Tabs */}
-          <div style={{ display: 'flex', gap: 0, marginTop: 16, borderBottom: '2px solid #e2e8f0', marginBottom: -20, marginLeft: -28, marginRight: -28, paddingLeft: 28 }}>
-            <button style={{ padding: '10px 16px', fontSize: 13, fontWeight: 600, color: '#0065db', borderBottom: '2px solid #0065db', background: 'none', border: 'none', borderBottomWidth: 2, borderBottomStyle: 'solid', borderBottomColor: '#0065db', cursor: 'pointer', fontFamily: 'inherit', marginBottom: -2 }}>Details</button>
-            <button style={{ padding: '10px 16px', fontSize: 13, color: '#64748b', background: 'none', border: 'none', cursor: 'pointer', fontFamily: 'inherit', marginBottom: -2 }}>Client preview</button>
+          <div style={{ display: 'flex', gap: 4, marginTop: 10 }}>
+            {([['details', 'Details'], ['preview', 'Client preview']] as const).map(([k, l]) => (
+              <button key={k} onClick={() => setTab(k)} style={{ padding: '10px 14px', fontSize: 13, background: 'none', border: 'none', borderBottom: tab === k ? '2px solid #0065db' : '2px solid transparent', color: tab === k ? '#0065db' : '#475569', fontWeight: tab === k ? 600 : 400, cursor: 'pointer', fontFamily: 'inherit' }}>{l}</button>
+            ))}
           </div>
         </div>
 
-        {/* Body */}
-        <div style={{ padding: '24px 28px' }}>
-          {/* Required client approvals */}
-          <div style={{ marginBottom: 28 }}>
-            <div style={{ fontSize: 15, fontWeight: 700, color: '#0f172a', marginBottom: 6 }}>Required client approvals</div>
-            <div style={{ fontSize: 13, color: '#64748b', marginBottom: 14 }}>
-              All clients you select will be required to sign this Change Order in order for it to be marked approved.
+        {tab === 'preview' ? (
+          <div style={{ padding: '24px 28px' }}>
+            <p style={{ fontSize: 13, color: '#475569', margin: '0 0 16px' }}>Below is a preview of your change order. Your client will be able to open it by emailed link or through the client portal once you send it.</p>
+            <div style={{ border: '1px solid #e2e8f0', borderRadius: 8, padding: 20 }}>
+              <div style={{ fontSize: 18, fontWeight: 700, marginBottom: 12 }}>{coTitle}</div>
+              {lineItems.map(it => <div key={it.id} style={{ display: 'flex', justifyContent: 'space-between', padding: '6px 0', fontSize: 14 }}><span>{it.description}</span><span>{money(it.clientPrice)}</span></div>)}
+              <div style={{ display: 'flex', justifyContent: 'space-between', borderTop: '2px solid #0f172a', marginTop: 8, paddingTop: 8, fontWeight: 700 }}><span>Total price</span><span>{money(subtotal)}</span></div>
             </div>
+          </div>
+        ) : (
+        <div style={{ padding: '4px 28px 32px' }}>
+          {/* Required client approvals */}
+          <div style={{ ...sec, borderTop: 'none' }}>
+            <div style={secT}>Required client approvals</div>
+            <div style={{ fontSize: 13, color: '#475569', marginBottom: 12 }}>All clients you select will be required to sign this change order in order for it to be marked approved.</div>
+            <label style={lbl}>Required approvers</label>
+            <select style={{ ...inp, maxWidth: 360 }}><option>Select clients</option></select>
+          </div>
 
-            <div style={{ fontSize: 13, fontWeight: 600, color: '#0f172a', marginBottom: 10 }}>Required Approval</div>
-            <div style={{ display: 'flex', gap: 16, marginBottom: 16 }}>
-              <div>
+          {/* Change order information */}
+          <div style={sec}>
+            <div style={secT}>Change order information</div>
+            <div style={{ display: 'flex', gap: 16, marginBottom: 16, flexWrap: 'wrap' }}>
+              <div style={{ flex: '1 1 280px' }}>
                 <label style={lbl}>Title *</label>
-                <input style={inp} defaultValue={seed ? seed.title : "Change order #1"} />
+                <input style={inp} defaultValue={seed ? seed.title : 'Change order #1'} />
               </div>
-              <div style={{ width: 80 }}>
+              <div style={{ width: 140 }}>
                 <label style={lbl}>ID#</label>
-                <div style={{ display: 'flex', gap: 4 }}>
-                  <input style={{ ...inp, width: 50 }} defaultValue={seed ? seed.number : "001"} />
-                  <button style={{ padding: '4px 6px', border: '1px solid #e2e8f0', borderRadius: 4, background: 'white', cursor: 'pointer', fontSize: 11, color: '#64748b' }}>
-                    <svg width="12" height="12" viewBox="0 0 12 12" fill="none"><circle cx="6" cy="6" r="5" stroke="currentColor" strokeWidth="1"/><path d="M6 4v2.5M6 8.5v.5" stroke="currentColor" strokeWidth="1" strokeLinecap="round"/></svg>
-                  </button>
-                </div>
+                <input style={inp} defaultValue={seed ? seed.number : ''} placeholder="(Auto assign)" />
               </div>
-              <div>
-                <label style={lbl}>Approval Deadline *</label>
+              <div style={{ width: 200 }}>
+                <label style={lbl}>Approval deadline *</label>
                 <input type="date" style={inp} />
               </div>
+              {status !== 'draft' && <div style={{ width: 160 }}>
+                <label style={lbl}>Client last viewed</label>
+                <div style={{ fontSize: 13, color: '#334155', paddingTop: 8 }}>Never</div>
+              </div>}
             </div>
-
-            <div style={{ fontSize: 13, fontWeight: 600, color: '#0f172a', marginBottom: 6 }}>Payment</div>
             <label style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: 13, fontWeight: 500, color: 'var(--g800)', cursor: 'pointer' }}>
-              <input
-                type="checkbox"
-                checked={invoiceUponApproval}
-                onChange={(e) => setInvoiceUponApproval(e.target.checked)}
-                style={{ width: 16, height: 16, accentColor: '#0065db' }}
-              />
+              <input type="checkbox" checked={invoiceUponApproval} onChange={(e) => setInvoiceUponApproval(e.target.checked)} style={{ width: 16, height: 16, accentColor: '#0065db' }} />
               Invoice client upon approval
-              <svg width="15" height="15" viewBox="0 0 14 14" fill="none" style={{ color: 'var(--g400)' }}>
-                <circle cx="7" cy="7" r="5.5" stroke="currentColor" strokeWidth="1"/>
-                <path d="M7 5v2.5M7 9.5v.5" stroke="currentColor" strokeWidth="1" strokeLinecap="round"/>
-              </svg>
             </label>
-
             {invoiceUponApproval && (
               <div style={{ marginTop: 12, marginLeft: 22, maxWidth: 360, background: 'var(--g50)', border: '1px solid var(--g200)', borderRadius: 'var(--radius)', padding: '12px 14px' }}>
                 <div style={{ fontSize: 11, fontWeight: 600, color: 'var(--g500)', letterSpacing: 0.4, marginBottom: 8 }}>Add to</div>
@@ -350,193 +348,116 @@ export default function ChangeOrderPage({ onBack, onApprove, overages, coId, see
             )}
           </div>
 
-          {/* Price Information */}
-          <div style={{ marginBottom: 28, borderTop: '1px solid #e2e8f0', paddingTop: 20 }}>
-            <div style={{ fontSize: 15, fontWeight: 700, color: '#0f172a', marginBottom: 14 }}>Price Information</div>
-
-            {/* Taxes */}
-            <div style={{ fontSize: 13, fontWeight: 600, color: '#0f172a', marginBottom: 6 }}>Taxes</div>
-            <div style={{ display: 'flex', gap: 12, alignItems: 'center', marginBottom: 16 }}>
-              <select style={{ ...inp, width: 120 }}>
-                <option>No Tax</option>
-              </select>
-              <span style={{ color: '#64748b', fontSize: 13 }}>·</span>
-              <button style={{ background: 'none', border: 'none', color: '#0065db', cursor: 'pointer', fontSize: 13, fontFamily: 'inherit' }}>Manage taxes</button>
+          {/* Price information */}
+          <div style={sec}>
+            <div style={secT}>Price information</div>
+            <div style={{ display: 'flex', gap: 8, marginBottom: 12, flexWrap: 'wrap' }}>
+              <button style={btn2} onClick={() => soon('Add line item is not wired up')}>Add line item</button>
+              <button style={btn2} onClick={() => soon('Add group is not wired up')}>Add group</button>
+              <button style={btn2} onClick={() => soon('Add flat fee is not wired up')}>Add flat fee</button>
+              <button style={btn2} onClick={() => soon('Add from catalog is not wired up')}>Add from catalog</button>
+              <button style={btn2} onClick={() => soon('Add from cost codes is not wired up')}>Add from cost codes</button>
             </div>
-
-            {/* Flat Fee / Line Items toggle */}
-            <div style={{ display: 'inline-flex', marginBottom: 16, border: '1px solid #B1B4B5', borderRadius: 5, overflow: 'hidden' }}>
-              <button
-                onClick={() => setMode('flatFee')}
-                style={{
-                  padding: '7px 16px', fontSize: 13, fontFamily: 'inherit', cursor: 'pointer',
-                  border: mode === 'flatFee' ? '1px solid #0763FB' : '1px solid transparent',
-                  borderRadius: mode === 'flatFee' ? 4 : 0,
-                  background: 'white',
-                  color: mode === 'flatFee' ? '#004FD6' : '#26292E',
-                  fontWeight: mode === 'flatFee' ? 500 : 400,
-                  margin: mode === 'flatFee' ? -1 : 0,
-                  position: 'relative', zIndex: mode === 'flatFee' ? 1 : 0,
-                }}
-              >
-                Flat Fee
-              </button>
-              <div style={{ width: 1, background: '#B1B4B5', alignSelf: 'stretch' }} />
-              <button
-                onClick={() => setMode('lineItems')}
-                style={{
-                  padding: '7px 16px', fontSize: 13, fontFamily: 'inherit', cursor: 'pointer',
-                  border: mode === 'lineItems' ? '1px solid #0763FB' : '1px solid transparent',
-                  borderRadius: mode === 'lineItems' ? 4 : 0,
-                  background: 'white',
-                  color: mode === 'lineItems' ? '#004FD6' : '#26292E',
-                  fontWeight: mode === 'lineItems' ? 500 : 400,
-                  margin: mode === 'lineItems' ? -1 : 0,
-                  position: 'relative', zIndex: mode === 'lineItems' ? 1 : 0,
-                }}
-              >
-                Line Items ({lineItems.length})
-              </button>
-            </div>
-
-            {/* Add From Existing */}
-            <div style={{ marginBottom: 12 }}>
-              <button style={{ fontSize: 13, color: '#0065db', background: 'none', border: 'none', cursor: 'pointer', fontFamily: 'inherit', fontWeight: 500 }}>
-                Add From Existing
-              </button>
-            </div>
-
-            {/* Line items table */}
-            <div style={{ border: '1px solid #e2e8f0', borderRadius: 8, overflow: 'hidden', marginBottom: 8 }}>
-              <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: 13 }}>
+            <div style={{ border: '1px solid #e2e8f0', borderRadius: 8, overflow: 'auto', marginBottom: 8 }}>
+              <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: 13, minWidth: 980 }}>
                 <thead>
                   <tr style={{ borderBottom: '2px solid #e2e8f0', background: '#f8fafc' }}>
-                    <th style={th}></th>
-                    <th style={th}>Cost Type</th>
-                    <th style={th}>Unit Cost</th>
-                    <th style={th}>Quantity</th>
-                    <th style={th}>Unit</th>
-                    <th style={{ ...th, textAlign: 'right' }}>Builder Cost</th>
-                    <th style={{ ...th, textAlign: 'right' }}>Markup</th>
-                    <th style={{ ...th, textAlign: 'right' }}>Client Price</th>
+                    <th style={{ ...th, minWidth: 200 }}>Title</th>
+                    {COLS.map(c => <th key={c} style={{ ...th, textAlign: ['Unit cost', 'Qty', 'Builder cost', 'Markup', 'Unit price', 'Client price', 'Margin', 'Profit', '% Invoiced'].includes(c) ? 'right' : 'left' }}>{c}</th>)}
                   </tr>
                 </thead>
                 <tbody>
+                  {lineItems.length === 0 && <tr><td colSpan={COLS.length + 1} style={{ ...td, textAlign: 'center', padding: 28 }}><div style={{ fontWeight: 600 }}>No line items yet</div><div style={{ color: '#64748b' }}>Add line items to estimate the cost of this change order.</div></td></tr>}
                   {lineItems.map(item => {
-                    const fmtAmt = (v: number) => v < 0 ? `-$${fmt(Math.abs(v))}` : `$${fmt(v)}`;
+                    const costCode = item.description.match(/^\d{3,4}/)?.[0] ?? '';
+                    const title = item.description.replace(/^\d{3,4}\s*[-–]?\s*/, '').replace(/^[^:]*:\s*/, '');
                     return (
                     <tr key={item.id} style={{ borderBottom: '1px solid #f1f5f9' }}>
-                      <td style={td}>
-                        <div style={{ fontWeight: 600, color: '#0f172a' }}>{item.description}</div>
-                      </td>
+                      <td style={{ ...td, fontWeight: 600, color: '#0f172a' }}>{title || item.description}</td>
+                      <td style={td}>{costCode}</td>
+                      <td style={td}>--</td>
                       <td style={td}>{item.costType}</td>
-                      <td style={td}>{item.unitCost < 0 ? `(${Math.abs(item.unitCost).toLocaleString()})` : item.unitCost.toLocaleString()}</td>
-                      <td style={td}>{item.quantity}</td>
+                      <td style={{ ...td, textAlign: 'right' }}>{money(item.unitCost)}</td>
+                      <td style={{ ...td, textAlign: 'right' }}>{item.quantity}</td>
                       <td style={td}>{item.unit}</td>
-                      <td style={{ ...td, textAlign: 'right', color: item.builderCost < 0 ? '#dc2626' : undefined }}>{fmtAmt(item.builderCost)}</td>
-                      <td style={{ ...td, textAlign: 'right' }}>${fmt(item.markup)}</td>
-                      <td style={{ ...td, textAlign: 'right', fontWeight: 600, color: item.clientPrice < 0 ? '#dc2626' : undefined }}>{fmtAmt(item.clientPrice)}</td>
+                      <td style={{ ...td, textAlign: 'right', color: item.builderCost < 0 ? '#dc2626' : undefined }}>{money(item.builderCost)}</td>
+                      <td style={{ ...td, textAlign: 'right' }}>{item.markup.toFixed(2)}%</td>
+                      <td style={{ ...td, textAlign: 'right' }}>{money(item.clientPrice)}</td>
+                      <td style={{ ...td, textAlign: 'right', fontWeight: 600, color: item.clientPrice < 0 ? '#dc2626' : undefined }}>{money(item.clientPrice)}</td>
+                      <td style={{ ...td, textAlign: 'right' }}>0.00%</td>
+                      <td style={{ ...td, textAlign: 'right' }}>$0.00</td>
+                      <td style={{ ...td, textAlign: 'right' }}>0.00%</td>
                     </tr>
                     );
                   })}
                 </tbody>
               </table>
             </div>
-
-            {/* + Item */}
-            <button style={{ fontSize: 13, color: '#0065db', background: 'none', border: 'none', cursor: 'pointer', fontFamily: 'inherit', fontWeight: 500, padding: '6px 0', display: 'flex', alignItems: 'center', gap: 6 }}>
-              <span style={{ width: 18, height: 18, borderRadius: '50%', background: '#0065db', color: 'white', display: 'inline-flex', alignItems: 'center', justifyContent: 'center', fontSize: 13, fontWeight: 700 }}>+</span>
-              Item
-            </button>
-
-            {/* Totals */}
-            <div style={{ borderTop: '2px solid #e2e8f0', marginTop: 8, paddingTop: 8 }}>
-              <div style={{ display: 'flex', justifyContent: 'space-between', fontWeight: 700, fontSize: 13, color: '#0f172a', padding: '4px 0' }}>
-                <span>Totals</span>
-                <div style={{ display: 'flex', gap: 40 }}>
-                  <span>${fmt(subtotal)}</span>
-                  <span>$0.00</span>
-                  <span>${fmt(subtotal)}</span>
-                </div>
-              </div>
-            </div>
-
-            {/* Subtotal / Tax / Total */}
             <div style={{ display: 'flex', justifyContent: 'flex-end', marginTop: 12 }}>
-              <div style={{ textAlign: 'right', fontSize: 13 }}>
-                <div style={{ display: 'flex', justifyContent: 'space-between', gap: 40, padding: '3px 0', color: '#64748b' }}>
-                  <span>Subtotal</span><span style={{ fontWeight: 500, color: '#0f172a' }}>${fmt(subtotal)}</span>
-                </div>
-                <div style={{ display: 'flex', justifyContent: 'space-between', gap: 40, padding: '3px 0', color: '#64748b' }}>
-                  <span>Tax</span><span style={{ fontWeight: 500, color: '#0f172a' }}>$0.00</span>
-                </div>
-                <div style={{ display: 'flex', justifyContent: 'space-between', gap: 40, padding: '6px 0', borderTop: '2px solid #0f172a', marginTop: 4, fontWeight: 700, fontSize: 14, color: '#0f172a' }}>
-                  <span>Total Price</span><span>${fmt(subtotal)}</span>
-                </div>
-                <button style={{ background: 'none', border: 'none', color: '#0065db', cursor: 'pointer', fontSize: 12, fontFamily: 'inherit', marginTop: 2 }}>
-                  See full price breakdown
-                </button>
+              <div style={{ textAlign: 'right', fontSize: 13, minWidth: 240 }}>
+                <div style={{ display: 'flex', justifyContent: 'space-between', gap: 40, padding: '3px 0', color: '#64748b' }}><span>Subtotal</span><span style={{ fontWeight: 500, color: '#0f172a' }}>{money(subtotal)}</span></div>
+                <div style={{ display: 'flex', justifyContent: 'space-between', gap: 40, padding: '3px 0', color: '#64748b' }}><span>Tax</span><span style={{ fontWeight: 500, color: '#0f172a' }}>$0.00</span></div>
+                <div style={{ display: 'flex', justifyContent: 'space-between', gap: 40, padding: '6px 0', borderTop: '2px solid #0f172a', marginTop: 4, fontWeight: 700, fontSize: 14, color: '#0f172a' }}><span>Total price</span><span>{money(subtotal)}</span></div>
               </div>
             </div>
           </div>
 
-          {/* Introduction Text */}
-          <div style={{ marginBottom: 24 }}>
-            <div style={{ fontSize: 14, fontWeight: 700, color: '#0f172a', marginBottom: 8 }}>Introduction Text</div>
-            <textarea style={{ width: '100%', boxSizing: 'border-box', padding: '12px 14px', fontSize: 13, border: '1px solid #e2e8f0', borderRadius: 6, resize: 'vertical', minHeight: 80, outline: 'none', color: '#0f172a', fontFamily: 'inherit' }} />
+          {/* Scope of work */}
+          <div style={sec}>
+            <div style={secT}>Scope of work</div>
+            <textarea style={{ ...inp, minHeight: 90, resize: 'vertical' }} />
           </div>
 
-          {/* Closing Text */}
-          <div style={{ marginBottom: 24 }}>
-            <div style={{ fontSize: 14, fontWeight: 700, color: '#0f172a', marginBottom: 8 }}>Closing Text</div>
-            <textarea style={{ width: '100%', boxSizing: 'border-box', padding: '12px 14px', fontSize: 13, border: '1px solid #e2e8f0', borderRadius: 6, resize: 'vertical', minHeight: 80, outline: 'none', color: '#0f172a', fontFamily: 'inherit' }} />
+          {/* Plans and specs */}
+          <div style={sec}>
+            <div style={secT}>Plans and specs</div>
+            <button style={btn2} onClick={() => soon('Plans and specs opens in a side panel')}>View plans and specs</button>
+          </div>
+
+          {/* Terms and conditions */}
+          <div style={sec}>
+            <div style={secT}>Terms and conditions</div>
+            <textarea style={{ ...inp, minHeight: 90, resize: 'vertical' }} />
           </div>
 
           {/* Attachments */}
-          <div style={{ marginBottom: 24, borderTop: '1px solid #e2e8f0', paddingTop: 20 }}>
-            <div style={{ fontSize: 14, fontWeight: 700, color: '#0f172a', marginBottom: 8 }}>Attachments</div>
-            <div style={{ display: 'flex', gap: 8 }}>
-              <button style={{ fontSize: 13, padding: '6px 14px', border: '1px solid #e2e8f0', borderRadius: 6, background: 'white', cursor: 'pointer', color: '#334155', fontFamily: 'inherit' }}>Add</button>
-              <button style={{ fontSize: 13, padding: '6px 14px', border: '1px solid #e2e8f0', borderRadius: 6, background: 'white', cursor: 'pointer', color: '#334155', fontFamily: 'inherit' }}>Create new doc</button>
-            </div>
+          <div style={sec}>
+            <div style={secT}>Attachments</div>
+            {status === 'approved' || status === 'declined'
+              ? <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 20 }}>
+                  {['Pre-approval attachments', 'Post-approval attachments'].map(t => <div key={t}><div style={{ fontSize: 13, fontWeight: 600, marginBottom: 8 }}>{t}</div><button style={btn2}>Add</button> <button style={btn2}>Create new doc</button></div>)}
+                </div>
+              : <div style={{ display: 'flex', gap: 8 }}><button style={btn2}>Add</button><button style={btn2}>Create new doc</button></div>}
           </div>
 
-          {/* Sub/Vendors */}
-          <div style={{ marginBottom: 24, borderTop: '1px solid #e2e8f0', paddingTop: 20 }}>
-            <div style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: 14, fontWeight: 700, color: '#0f172a' }}>
-              Sub/Vendors
-              <svg width="14" height="14" viewBox="0 0 14 14" fill="none" style={{ color: '#94a3b8' }}>
-                <circle cx="7" cy="7" r="5.5" stroke="currentColor" strokeWidth="1"/>
-                <path d="M7 5v2.5M7 9.5v.5" stroke="currentColor" strokeWidth="1" strokeLinecap="round"/>
-              </svg>
-            </div>
+          {/* Subs and vendors */}
+          <div style={sec}>
+            <div style={secT}>Subs and vendors</div>
+            <div style={{ fontSize: 13, color: '#475569', marginBottom: 10 }}>When this change order is approved, any subs or vendors you select can see it and get alerts.</div>
+            <select style={{ ...inp, maxWidth: 360 }}><option>Select subs and vendors</option></select>
           </div>
 
-          {/* Notes */}
-          <div style={{ borderTop: '1px solid #e2e8f0', paddingTop: 20 }}>
-            <div style={{ fontSize: 14, fontWeight: 700, color: '#0f172a', marginBottom: 12 }}>Notes</div>
-            <div style={{ display: 'flex', gap: 0, borderBottom: '2px solid #e2e8f0', marginBottom: 12 }}>
-              {([['internal', 'Internal notes'], ['subvendor', 'Sub/Vendor notes'], ['client', 'Client notes']] as const).map(([key, label]) => (
-                <button
-                  key={key}
-                  onClick={() => setNotesTab(key)}
-                  style={{
-                    padding: '8px 16px', fontSize: 13, fontFamily: 'inherit', cursor: 'pointer',
-                    background: 'none', border: 'none',
-                    color: notesTab === key ? '#0065db' : '#64748b',
-                    fontWeight: notesTab === key ? 600 : 400,
-                    borderBottom: notesTab === key ? '2px solid #0065db' : '2px solid transparent',
-                    marginBottom: -2,
-                  }}
-                >
-                  {label}
-                </button>
-              ))}
-            </div>
-            <div style={{ fontSize: 13, fontWeight: 600, color: '#0f172a', marginBottom: 6 }}>Notes</div>
-            <textarea style={{ width: '100%', boxSizing: 'border-box', padding: '12px 14px', fontSize: 13, border: '1px solid #e2e8f0', borderRadius: 6, resize: 'vertical', minHeight: 80, outline: 'none', color: '#0f172a', fontFamily: 'inherit' }} />
+          {/* Notes: three stacked boxes, 500 characters each */}
+          <div style={sec}>
+            <div style={secT}>Notes</div>
+            {([['internal', 'Internal notes'], ['sub', 'Sub/vendor notes'], ['client', 'Client notes']] as const).map(([k, l]) => (
+              <div key={k} style={{ marginBottom: 16 }}>
+                <label style={lbl}>{l}</label>
+                <textarea maxLength={500} value={notes[k]} onChange={e => setNotes(n => ({ ...n, [k]: e.target.value }))} style={{ ...inp, minHeight: 70, resize: 'vertical' }} />
+                <div style={{ fontSize: 11, color: '#94a3b8', textAlign: 'right' }}>{notes[k].length}/500</div>
+              </div>
+            ))}
           </div>
+
+          {(status === 'approved' || status === 'declined') && (
+            <div style={sec}>
+              <div style={secT}>Approval status</div>
+              <label style={lbl}>Comments</label>
+              <div style={{ fontSize: 13, color: '#475569' }}>{status === 'approved' ? 'Approved by the client.' : 'Declined by the client.'}</div>
+            </div>
+          )}
         </div>
+        )}
       </div>
 
       {/* Toast */}

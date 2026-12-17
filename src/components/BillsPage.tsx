@@ -397,13 +397,15 @@ function DescriptionToolbar() {
 interface Props {
   jobName?: string;
   onClose?: () => void;
+  /* Prototype-only "Viewing as" picker, hidden when the bill opens from the budget. */
+  hideViewer?: boolean;
   /* When the record is opened from the Bills grid, the grid owns the row and
      seeds the form; changes flow back up so the row moves between tabs. */
   record?: BillSeed;
   onRecordChange?: (patch: { title: string; type: string; status: BillStatus }) => void;
 }
 
-export default function BillsPage({ jobName = 'Johnson Residence — Full Remodel', onClose, record, onRecordChange }: Props) {
+export default function BillsPage({ jobName = 'Johnson Residence — Full Remodel', onClose, record, onRecordChange, hideViewer }: Props) {
   const blank = !!record?.blank;
   /* The accounts the admin has left visible in Accounting setup. */
   const visibleAccounts = usePaymentAccountOptions();
@@ -610,7 +612,7 @@ export default function BillsPage({ jobName = 'Johnson Residence — Full Remode
           <div style={{ display: 'flex', alignItems: 'center', gap: 16 }}>
             {/* Prototype only: stands in for who is signed in, so one screen can show
                 what each person's picker offers. */}
-            <label style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: 12, color: 'var(--g600)', background: 'var(--g50)', border: '1px dashed var(--g300)', borderRadius: 6, padding: '4px 8px' }}>
+            {!hideViewer && (<label style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: 12, color: 'var(--g600)', background: 'var(--g50)', border: '1px dashed var(--g300)', borderRadius: 6, padding: '4px 8px' }}>
               Viewing as
               <select
                 aria-label="Viewing as"
@@ -620,7 +622,7 @@ export default function BillsPage({ jobName = 'Johnson Residence — Full Remode
               >
                 {ACCOUNT_PEOPLE.map(p => <option key={p.name} value={p.name}>{personLabel(p)}</option>)}
               </select>
-            </label>
+            </label>)}
             <button
               type="button"
               aria-label="Share"
