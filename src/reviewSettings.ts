@@ -22,7 +22,8 @@ import { useEffect, useState } from 'react';
 export type ContractType = 'open-book' | 'fixed-price';
 export type ViewerRole = 'pm' | 'bookkeeper';
 export type AiEntry = 'cell' | 'compare' | 'view' | 'floating' | 'bar';
-export type InsightEntry = 'flyout' | 'strip' | 'tab';
+export type InsightEntry = 'flyout' | 'strip';
+export type EntityLayout = 'modal' | 'beside' | 'floating';
 export type AutoHighlight = 'off' | 'rows' | 'cells';
 export type CoLayout = 'inline' | 'ownGrid';
 export type HiddenLinesLayout = 'oneLine' | 'totals' | 'summary';
@@ -37,6 +38,8 @@ export interface ReviewSettings {
   insightEntry: InsightEntry;
   // Whether the grid highlights on its own when the agent answers.
   autoHighlight: AutoHighlight;
+  // Where a record (CO, selection, PO, bill, invoice, allowance) opens from the agent.
+  entityLayout: EntityLayout;
   coLayout: CoLayout;
   // How the client preview reads with "Hide line items" on.
   hiddenLinesLayout: HiddenLinesLayout;
@@ -49,6 +52,7 @@ const DEFAULTS: ReviewSettings = {
   aiEntry: 'cell',
   insightEntry: 'strip',
   autoHighlight: 'off',
+  entityLayout: 'modal',
   coLayout: 'inline',
   hiddenLinesLayout: 'oneLine',
 };
@@ -60,7 +64,10 @@ function read(): ReviewSettings {
   try {
     const raw = localStorage.getItem(KEY);
     if (!raw) return DEFAULTS;
-    return { ...DEFAULTS, ...JSON.parse(raw) as Partial<ReviewSettings> };
+    const saved = JSON.parse(raw) as Partial<ReviewSettings>;
+    // The edge tab option was removed; a saved 'tab' falls back to the strip.
+    if ((saved.insightEntry as string) === 'tab') saved.insightEntry = 'strip';
+    return { ...DEFAULTS, ...saved };
   } catch {
     return DEFAULTS;
   }

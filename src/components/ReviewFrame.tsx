@@ -86,12 +86,10 @@ const REVIEW_VARIANTS = [
     options: [
       { value: 'flyout' as const, label: 'Dropdown' },
       { value: 'strip' as const, label: 'Strip' },
-      { value: 'tab' as const, label: 'Edge tab' },
     ],
     note: {
       flyout: 'An "N insights" button above the grid opens a list.',
       strip: 'The top insight sits above the grid as one line with Ask why. Arrows cycle through the rest.',
-      tab: 'A tab on the right edge shows the insight count. Hovering slides out the top insight.',
     } as Record<string, string>,
   },
   {
@@ -106,6 +104,20 @@ const REVIEW_VARIANTS = [
       off: 'The grid only highlights when you click a source or ask the agent to highlight something.',
       rows: 'When the agent answers, the cost codes it mentions highlight in the grid and the first one scrolls into view.',
       cells: 'The exact figures the answer is about highlight, cell by cell.',
+    } as Record<string, string>,
+  },
+  {
+    key: 'entityLayout' as const,
+    label: 'Records',
+    options: [
+      { value: 'modal' as const, label: 'Modal' },
+      { value: 'beside' as const, label: 'Beside agent' },
+      { value: 'floating' as const, label: 'Floating agent' },
+    ],
+    note: {
+      modal: 'A record opens over the budget, and the agent panel stays behind it.',
+      beside: 'A record opens as its own panel next to the agent, so the budget, the record and the agent are all on screen.',
+      floating: 'A record opens as a panel on the right, and the agent drops into a floating chat over the budget and the record.',
     } as Record<string, string>,
   },
   {

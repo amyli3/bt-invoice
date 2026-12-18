@@ -10311,18 +10311,50 @@ body:has(.jcb-selm, .jcb-invm, .jcb-allow, .jcb-pom, .jcb-copage) .rf-pill-bar {
 .ba-strip-link { border: 0; background: transparent; color: var(--bds-color-blue-70); font: inherit; text-decoration: underline; cursor: pointer; flex: none; }
 .ba-strip-nav { display: inline-flex; align-items: center; gap: 6px; color: #475069; font-size: 13px; flex: none; }
 .ba-strip-nav button { border: 0; background: transparent; font-size: 18px; line-height: 1; cursor: pointer; color: #475069; padding: 0 4px; }
-.ba-tab { position: fixed; right: 0; top: 46%; z-index: 55; display: flex; align-items: stretch; transform: translateX(calc(100% - 40px)); transition: transform .18s ease; }
-.ba-tab:hover, .ba-tab:focus-within { transform: translateX(0); }
-.ba-tab-handle { width: 40px; border: 1px solid var(--bds-color-blue-60); border-right: 0; border-radius: 10px 0 0 10px; background: #fff; color: var(--bds-color-blue-70); display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 8px; padding: 12px 0; font: inherit; font-size: 12px; font-weight: 600; cursor: pointer; box-shadow: -4px 4px 14px rgba(15,29,61,.12); }
-.ba-tab-handle span { writing-mode: vertical-rl; }
-.ba-tab-card { width: 300px; background: #fff; border: 1px solid #e2e8f0; border-right: 0; padding: 16px; display: flex; flex-direction: column; gap: 8px; align-items: flex-start; box-shadow: -4px 4px 14px rgba(15,29,61,.12); }
-.ba-tab-title { font-weight: 600; font-size: 15px; color: var(--bt-midnight, #0f1d3d); }
-.ba-tab-body { font-size: 13px; color: #475069; }
 
 .ba-strip-text { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 /* Inline sources are blue links: a cost code highlights its row, a record opens. */
 .ba-cite:not(.ba-cite-more) { display: inline; height: auto; padding: 0; margin: 0; border: 0; border-radius: 0; background: transparent; color: #0B4EFF; font-size: inherit; line-height: inherit; text-align: left; text-decoration: none; cursor: pointer; }
 .ba-cite:not(.ba-cite-more):hover, .ba-cite:not(.ba-cite-more):focus-visible { background: transparent; border: 0; color: #0838B8; text-decoration: underline; outline: none; }
 
-.jcb-view-note { background: var(--bds-color-amber-5, #fff7e6); color: #7a4b00; }
-.jcb-view-note button { color: #7a4b00; }
+
+/* Records beside the agent: the record opens as a docked panel instead of a modal. Review setting "Records". */
+.jcb-ent-pass { display: contents; }
+.jcb-ent-dock { position: fixed; top: var(--jcb-nav-h, 48px); bottom: 0; width: 600px; background: #fff; border-left: 1px solid #e2e8f0; box-shadow: none; z-index: 45; display: flex; flex-direction: column; overflow: hidden; }
+.jcb-ent-dock > div[style*="0.35"] { display: none !important; }
+.jcb-ent-dock > * { position: relative !important; inset: auto !important; top: auto !important; left: auto !important; right: auto !important; bottom: auto !important; flex: 1 1 auto; min-height: 0; width: auto !important; max-width: none !important; max-height: none !important; border-radius: 0 !important; box-shadow: none !important; z-index: auto !important; overflow-y: auto; border: 0 !important; background: #fff; }
+.jcb-ent-dock .jcb-entity-backdrop { display: block; background: none; }
+.jcb-ent-dock .jcb-entity { width: auto; padding: 20px 24px; }
+.jcb-ent-dock .jcb-selm, .jcb-ent-dock .jcb-allow { padding: 20px 24px 28px; }
+.jcb-ent-dock .jcb-pom > .jcb-selm-head { padding: 20px 24px 14px 56px; }
+.jcb-ent-dock .jcb-pom > .jcb-pom-grid { padding: 8px 24px 24px; }
+.jcb-ent-dock .jcb-pom-grid, .jcb-ent-dock .jcb-selm-cols { grid-template-columns: 1fr; display: grid; }
+.jcb-ent-dock table.jcb-selm-table { display: block; overflow-x: auto; }
+.jcb-shell.has-dock { padding-right: 600px; }
+.jcb-shell.has-dock.has-panel { padding-right: calc(var(--ba-w, 380px) + 600px); }
+.jcb-ent-dock .jcb-copage button, .jcb-ent-dock .jcb-copage h1, .jcb-ent-dock .jcb-copage span { white-space: nowrap; }
+.jcb-ent-dock .jcb-copage h1 { font-size: 20px !important; line-height: 1.2; }
+.jcb-ent-dock .jcb-copage button { height: auto; padding-top: 6px; padding-bottom: 6px; }
+
+/* Records panel on tablet: the budget, record and agent can't all fit, so the record slides over the budget and stays beside the agent. */
+@media (max-width: 1100px) {
+  .jcb-ent-dock { width: min(560px, calc(100vw - var(--ba-w, 380px))); box-shadow: -8px 0 24px rgba(15,23,42,.08); }
+  .jcb-shell.has-dock { padding-right: 0; }
+  .jcb-shell.has-dock.has-panel { padding-right: var(--ba-w, 380px); }
+}
+/* Records panel on mobile: the record fills the screen above the agent. Back returns to the chat. In floating mode the agent is a short sheet over the record. */
+@media (max-width: 768px) {
+  .jcb-ent-dock { left: 0; right: 0 !important; width: 100%; border-left: 0; box-shadow: none; z-index: 9200; }
+  .jcb-shell.has-dock, .jcb-shell.has-dock.has-panel { padding-right: 0; }
+  body:has(.jcb-ent-dock) .ba-floating { z-index: 9300; height: min(48vh, 420px); }
+  .jcb-ent-dock .jcb-copage h1 { font-size: 18px !important; }
+  .jcb-ent-dock .jcb-selm-x, .jcb-ent-dock .jcb-allow-x { left: 12px; }
+}
+
+/* Bill in the docked panel: drop the Document rail and fit the form to the panel width instead of letting it scroll sideways. */
+.jcb-ent-dock button[aria-label="Expand document"] { display: none !important; }
+.jcb-ent-dock [style*="repeat(3, 1fr)"] { grid-template-columns: repeat(2, minmax(0, 1fr)) !important; }
+.jcb-ent-dock [style*="grid-template-columns: 1fr 1fr"], .jcb-ent-dock [style*="repeat(2, 1fr)"] { grid-template-columns: repeat(2, minmax(0, 1fr)) !important; }
+.jcb-ent-dock input, .jcb-ent-dock select { min-width: 0; max-width: 100%; }
+.jcb-ent-dock [style*="overflow-y: auto"] { overflow-x: hidden; }
+.jcb-ent-dock [style*="min-width: 980px"] { min-width: 980px; }

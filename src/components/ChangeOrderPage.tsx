@@ -181,7 +181,14 @@ export default function ChangeOrderPage({ onBack, onApprove, overages, coId, see
                 </div>
               </div>
             </div>
-            <div style={{ display: 'flex', gap: 8, alignItems: 'center', position: 'relative' }} onClick={e => e.stopPropagation()}>
+          </div>
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginTop: 10, gap: 12 }}>
+          <div style={{ display: 'flex', gap: 4 }}>
+            {([['details', 'Details'], ['preview', 'Client preview']] as const).map(([k, l]) => (
+              <button key={k} onClick={() => setTab(k)} style={{ padding: '10px 14px', fontSize: 13, background: 'none', border: 'none', borderBottom: tab === k ? '2px solid #0065db' : '2px solid transparent', color: tab === k ? '#0065db' : '#475569', fontWeight: tab === k ? 600 : 400, cursor: 'pointer', fontFamily: 'inherit' }}>{l}</button>
+            ))}
+          </div>
+            <div className="co-actions" style={{ display: 'flex', gap: 8, alignItems: 'center', position: 'relative' }} onClick={e => e.stopPropagation()}>
               {status === 'draft' && <><button style={btn2} onClick={() => soon('Declined in the prototype')}>Decline</button><button style={btn2} onClick={handleApprove}>Approve</button></>}
               {status === 'pending' && <><button style={btn2} onClick={() => soon('Declined in the prototype')}>Decline</button><button style={btn2} onClick={handleApprove}>Approve</button></>}
               <div style={{ position: 'relative' }}>
@@ -196,11 +203,9 @@ export default function ChangeOrderPage({ onBack, onApprove, overages, coId, see
                   </div>
                 )}
               </div>
-              {status === 'approved' || status === 'declined'
-                ? <button style={btn2} onClick={() => soon('Edit is not wired up')}>Edit</button>
-                : <button style={btnP} onClick={() => soon(isPending ? 'Resent to the client' : 'Sent to the client')}>{isPending ? 'Resend' : 'Send'}</button>}
+              {status !== 'approved' && status !== 'declined' && <button style={btnP} onClick={() => soon(isPending ? 'Resent to the client' : 'Sent to the client')}>{isPending ? 'Resend' : 'Send'}</button>}
               <div style={{ position: 'relative' }}>
-                <button style={btn2} aria-label="More" onClick={() => setMenu(menu === 'more' ? null : 'more')}>More ▾</button>
+                <button style={btn2} aria-label="More" onClick={() => setMenu(menu === 'more' ? null : 'more')}>…</button>
                 {menu === 'more' && (
                   <div style={menuBox}>
                     <button style={menuItem} onClick={() => soon('Print is not wired up')}>Print</button>
@@ -210,11 +215,6 @@ export default function ChangeOrderPage({ onBack, onApprove, overages, coId, see
                 )}
               </div>
             </div>
-          </div>
-          <div style={{ display: 'flex', gap: 4, marginTop: 10 }}>
-            {([['details', 'Details'], ['preview', 'Client preview']] as const).map(([k, l]) => (
-              <button key={k} onClick={() => setTab(k)} style={{ padding: '10px 14px', fontSize: 13, background: 'none', border: 'none', borderBottom: tab === k ? '2px solid #0065db' : '2px solid transparent', color: tab === k ? '#0065db' : '#475569', fontWeight: tab === k ? 600 : 400, cursor: 'pointer', fontFamily: 'inherit' }}>{l}</button>
-            ))}
           </div>
         </div>
 

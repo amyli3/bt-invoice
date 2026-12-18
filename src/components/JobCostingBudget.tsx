@@ -6,7 +6,7 @@ import CostDetailPanel from './CostDetailPanel';
 import BillsPage from './BillsPage';
 import ChangeOrderPage from './ChangeOrderPage';
 import InvoiceRecordModal from './InvoiceRecordModal';
-import { AiViewBar, CellPopover, JobRail, InsightsFlyout, InsightLine, InsightTab, buildInsights, explainCategory, explainRow, type Explain, type Insight, type PopPos } from './BudgetAiVariants';
+import { AiViewBar, CellPopover, JobRail, InsightsFlyout, InsightLine, buildInsights, explainCategory, explainRow, type Explain, type Insight, type PopPos } from './BudgetAiVariants';
 import { recordsMentioned, allRecords, recordData, bulkBills, bulkBillSource, breakdownFor, cellsFor, cardFor, billSeed, coSeed, invoiceSeed, poPage, allowancePanel, selectionPage, ENTITY_NAME, type Source, type SourceCard, type BreakdownCol, type BreakdownTag } from '../budgetSources';
 import { MARKUP_PCT, type BudgetRow } from '../jcbMockData';
 import { JOBS, rowsForJob, statsForJob } from '../jcbJobs';
@@ -114,6 +114,7 @@ export default function JobCostingBudget({ onBack }: { onBack?: () => void; onOp
   // Chosen from the Review panel, not from a control on the page.
   const aiVariant: AiVariant = useReviewSettings().aiEntry;
   const insightEntry = useReviewSettings().insightEntry;
+  const entityLayout = useReviewSettings().entityLayout;
   const autoHl = useReviewSettings().autoHighlight;
   // Set when the builder asks the agent to highlight something. The grid stays untouched otherwise.
   const hlAskedCodes = useRef<string[] | null>(null);
@@ -592,16 +593,16 @@ export default function JobCostingBudget({ onBack }: { onBack?: () => void; onOp
     setManualHl([]);
     setHlDismissedAt(t.messages.length);
   };
-  // A source can point at a cost code the current filters hide. Say so and offer to update the view, instead of changing it silently.
-  const [viewNote, setViewNote] = useState<{ text: string; run: () => void } | null>(null);
+  // A source can point at a cost code the current filters hide. The agent says so in the thread and offers to update the view, instead of changing it silently.
   const skipGuard = useRef(false);
   const guardView = (codes: string[], go: () => void): boolean => {
-    if (skipGuard.current) { skipGuard.current = false; setViewNote(null); return false; }
+    if (skipGuard.current) { skipGuard.current = false; return false; }
     const hidden = codes.filter(c => !rows.some(r => r.code === c));
-    if (!hidden.length) { setViewNote(null); return false; }
+    if (!hidden.length) return false;
     const names = hidden.map(c => { const r = ROWS.find(x => x.code === c); return r ? `${r.code} ${r.name}` : c; });
-    const text = hidden.length === 1 ? `${names[0]} isn't in your current view.` : `${hidden.length} of these cost codes aren't in your current view.`;
-    setViewNote({ text, run: () => { setSearch(''); setAiFilter({ over: false, category: null }); setViewNote(null); window.setTimeout(() => { skipGuard.current = true; go(); }, 60); } });
+    const why = search.trim() ? `your search for "${search.trim()}"` : aiFilter.over ? 'the Over budget filter' : aiFilter.category ? `the ${aiFilter.category} filter` : 'your filters';
+    const lead = hidden.length === 1 ? `${names[0]} isn't in your current view.` : `${hidden.length} of those cost codes aren't in your current view.`;
+    chat.note(`${lead} ${why[0].toUpperCase() + why.slice(1)} is hiding ${hidden.length === 1 ? 'it' : 'them'}. I can update the view so you can see ${hidden.length === 1 ? 'it' : 'them'}.`, [{ label: 'Update view', run: () => { setSearch(''); setAiFilter({ over: false, category: null }); window.setTimeout(() => { skipGuard.current = true; go(); }, 60); } }]);
     return true;
   };
   const chatUi: ChatUi = {
@@ -714,7 +715,9 @@ export default function JobCostingBudget({ onBack }: { onBack?: () => void; onOp
       setViewBusy(false);
     }, 700);
   };
-  const panelOpen = usesPanel && aiOpen;
+  const dock = entityLayout !== 'modal' && !!entity;
+  const floatAgent = dock && entityLayout === 'floating' && usesPanel && aiOpen;
+  const panelOpen = usesPanel && aiOpen && !floatAgent;
   // Closing the agent also clears what it highlighted in the grid.
   const closeAgent = () => { setAiOpen(false); setManualHl([]); setRowHl([]); setTagHl(null); setCellPop(null); setHlDismissedAt(chat.messages.length); };
   const railBefore = useRef(true);
@@ -762,7 +765,7 @@ export default function JobCostingBudget({ onBack }: { onBack?: () => void; onOp
   const cttFor = (r: BudgetRow) => r.projectedCosts - r.actualCosts;
 
   return (
-    <div className={`jcb-shell ${usesPanel && aiOpen ? 'has-panel' : ''} ${entity?.kind === 'allowance' && allowancePanel(entity, ROWS) ? 'has-allow' : ''}`} style={{ '--jcb-nav-h': `${navH}px` } as React.CSSProperties}>
+    <div className={`jcb-shell ${panelOpen ? 'has-panel' : ''} ${dock ? 'has-dock' : ''} ${!dock && entity?.kind === 'allowance' && allowancePanel(entity, ROWS) ? 'has-allow' : ''}`} style={{ '--jcb-nav-h': `${navH}px` } as React.CSSProperties}>
     <JobRail
       jobs={JOBS}
       currentId={jobId}
@@ -877,13 +880,6 @@ export default function JobCostingBudget({ onBack }: { onBack?: () => void; onOp
           <span className="jcb-hl-chip">
             <SparkIcon size={13} /> AI highlighted {highlights.length} cell{highlights.length === 1 ? '' : 's'}
             <button type="button" onClick={() => { setManualHl([]); setHlDismissedAt(chat.messages.length); }}>Clear</button>
-          </span>
-        )}
-        {viewNote && (
-          <span className="jcb-hl-chip jcb-view-note">
-            {viewNote.text} Update the view to see it.
-            <button type="button" onClick={viewNote.run}>Update view</button>
-            <button type="button" aria-label="Dismiss" onClick={() => setViewNote(null)}>&times;</button>
           </span>
         )}
         {aiVariant === 'view' && !aiOpen && (
@@ -1047,6 +1043,7 @@ export default function JobCostingBudget({ onBack }: { onBack?: () => void; onOp
       </>)}
 
     </div>
+    {entity && <div className={dock ? 'jcb-ent-dock' : 'jcb-ent-pass'} style={dock ? { right: panelOpen ? 'var(--ba-w, 380px)' : 0 } : undefined}>
     {entity && entity.kind === 'bill' && billSeed(entity, ROWS) && <BillsPage key={entity.id} hideViewer jobName={currentJob.name} record={{ ...billSeed(entity, ROWS)!, job: currentJob.name }} onClose={() => setEntity(null)} />}
     {entity && entity.kind === 'change_order' && coSeed(entity, ROWS) && <div className="jcb-copage" style={{ position: 'fixed', inset: '48px 0 0', zIndex: 90, overflowY: 'auto', background: '#f1f5f9' }}><ChangeOrderPage jobName={currentJob.name} seed={coSeed(entity, ROWS)!} onBack={() => setEntity(null)} /></div>}
     {entity && entity.kind === 'invoice' && invoiceSeed(entity, ROWS) && <InvoiceRecordModal key={entity.id} seed={invoiceSeed(entity, ROWS)!} jobName={currentJob.name} onClose={() => setEntity(null)} />}
@@ -1083,7 +1080,7 @@ export default function JobCostingBudget({ onBack }: { onBack?: () => void; onOp
         <div className="jcb-invm-foot"><button type="button" className="btn btn-s" onClick={() => setEntity(null)}>Save</button><button type="button" className="btn btn-p" onClick={() => setEntity(null)}>Send</button></div>
       </div>); })()}
     {entity && entity.kind === 'allowance' && allowancePanel(entity, ROWS) && (() => { const a = allowancePanel(entity, ROWS)!; return (
-      <aside className="jcb-allow" aria-label={a.name} style={{ right: panelOpen ? 'var(--ba-w, 380px)' : 0 }}>
+      <aside className="jcb-allow" aria-label={a.name} style={dock ? undefined : { right: panelOpen ? 'var(--ba-w, 380px)' : 0 }}>
         <button type="button" className="jcb-allow-x" aria-label="Close" onClick={() => setEntity(null)}>×</button>
         <h2>{a.name}</h2>
         <span className={'jcb-allow-status' + (a.status === 'Complete' ? ' is-done' : '')}>{a.status}</span>
@@ -1150,6 +1147,7 @@ export default function JobCostingBudget({ onBack }: { onBack?: () => void; onOp
             
           </div>
         </div>) : null; })()}
+    </div>}
     {detailRow && (
       <CostDetailPanel
         row={detailRow}
@@ -1157,7 +1155,7 @@ export default function JobCostingBudget({ onBack }: { onBack?: () => void; onOp
         onAsk={(q) => { setDetailRow(null); askAi(q); }}
       />
     )}
-    {usesPanel && aiOpen && <ChatSurface chat={chat} mode="panel" onClose={closeAgent} />}
+    {usesPanel && aiOpen && <ChatSurface chat={chat} mode={floatAgent ? 'floating' : 'panel'} onClose={closeAgent} />}
     {cellPop && (
       <CellPopover
         key={cellPop.spec.title}
@@ -1168,7 +1166,6 @@ export default function JobCostingBudget({ onBack }: { onBack?: () => void; onOp
         onAsk={() => { const q = cellPop.spec.ask; setCellPop(null); askAi(q); }}
       />
     )}
-    {isCell && insightEntry === 'tab' && !aiOpen && <InsightTab insights={insights} onAsk={askAi} />}
     {aiVariant === 'bar' && !aiOpen && <FloatingBar chat={chat} setOpen={setAiOpen} />}
     {aiVariant === 'floating' && (aiOpen
       ? <ChatSurface chat={chat} mode="floating" onClose={closeAgent} />

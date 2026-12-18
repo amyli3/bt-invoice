@@ -331,21 +331,3 @@ export function InsightLine({ insights, onAsk }: { insights: Insight[]; onAsk: (
   );
 }
 
-export function InsightTab({ insights, onAsk }: { insights: Insight[]; onAsk: (q: string) => void }) {
-  if (!insights.length) return null;
-  const top = insights[0];
-  return (
-    <div className="ba-tab">
-      <div className="ba-tab-card">
-        <BdsBadge text={top.kicker} displayType="info" />
-        <div className="ba-tab-title">{top.title}</div>
-        <div className="ba-tab-body">{top.body}</div>
-        <BdsButton displayType="primary" text="Ask why" icon={<SparkIcon size={14} />} onClick={() => onAsk(top.ask)} />
-      </div>
-      <button type="button" className="ba-tab-handle" aria-label={`${insights.length} insights. Open the budget agent`} onClick={() => onAsk(top.ask)}>
-        <SparkIcon size={14} />
-        <span>{insights.length} insight{insights.length === 1 ? '' : 's'}</span>
-      </button>
-    </div>
-  );
-}

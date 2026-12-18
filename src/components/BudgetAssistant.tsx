@@ -159,7 +159,9 @@ export function useBudgetChat(answer: (q: string) => AiReply, onShow?: () => voi
   const reset = useCallback(() => { dropQueue(); epoch.current++; setBusy(false); setMessages([]); }, [dropQueue]);
   const load = useCallback((msgs: AiMsg[]) => { dropQueue(); epoch.current++; setBusy(false); setMessages(msgs); }, [dropQueue]);
   const addDivider = useCallback((text: string) => setMessages(m => [...m, { role: 'divider', text }]), []);
-  return { messages, busy, send, rate, feedback, stop, retry, elapsed, reset, load, addDivider, queue, unqueue, editQueued, draftIn, show: onShow, ...ui };
+  // The agent speaks up in the thread, for things like a source that the current view hides.
+  const note = useCallback((text: string, actions?: AiAction[]) => setMessages(m => [...m, { role: 'ai', text, actions }]), []);
+  return { messages, busy, send, rate, feedback, stop, retry, elapsed, reset, load, addDivider, note, queue, unqueue, editQueued, draftIn, show: onShow, ...ui };
 }
 
 type Chat = ReturnType<typeof useBudgetChat>;
