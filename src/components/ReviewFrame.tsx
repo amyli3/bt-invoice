@@ -81,6 +81,34 @@ const REVIEW_VARIANTS = [
     } as Record<string, string>,
   },
   {
+    key: 'insightEntry' as const,
+    label: 'Insights',
+    options: [
+      { value: 'flyout' as const, label: 'Dropdown' },
+      { value: 'strip' as const, label: 'Strip' },
+      { value: 'tab' as const, label: 'Edge tab' },
+    ],
+    note: {
+      flyout: 'An "N insights" button above the grid opens a list.',
+      strip: 'The top insight sits above the grid as one line with Ask why. Arrows cycle through the rest.',
+      tab: 'A tab on the right edge shows the insight count. Hovering slides out the top insight.',
+    } as Record<string, string>,
+  },
+  {
+    key: 'autoHighlight' as const,
+    label: 'Auto highlight',
+    options: [
+      { value: 'off' as const, label: 'Off' },
+      { value: 'rows' as const, label: 'Cost codes' },
+      { value: 'cells' as const, label: 'Cells' },
+    ],
+    note: {
+      off: 'The grid only highlights when you click a source or ask the agent to highlight something.',
+      rows: 'When the agent answers, the cost codes it mentions highlight in the grid and the first one scrolls into view.',
+      cells: 'The exact figures the answer is about highlight, cell by cell.',
+    } as Record<string, string>,
+  },
+  {
     key: 'coLayout' as const,
     label: 'Change orders',
     options: [

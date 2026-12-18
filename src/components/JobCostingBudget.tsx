@@ -6,7 +6,7 @@ import CostDetailPanel from './CostDetailPanel';
 import BillsPage from './BillsPage';
 import ChangeOrderPage from './ChangeOrderPage';
 import InvoiceRecordModal from './InvoiceRecordModal';
-import { AiViewBar, CellPopover, JobRail, InsightsFlyout, buildInsights, explainCategory, explainRow, type Explain, type Insight, type PopPos } from './BudgetAiVariants';
+import { AiViewBar, CellPopover, JobRail, InsightsFlyout, InsightLine, InsightTab, buildInsights, explainCategory, explainRow, type Explain, type Insight, type PopPos } from './BudgetAiVariants';
 import { recordsMentioned, allRecords, recordData, bulkBills, bulkBillSource, breakdownFor, cellsFor, cardFor, billSeed, coSeed, invoiceSeed, poPage, allowancePanel, selectionPage, ENTITY_NAME, type Source, type SourceCard, type BreakdownCol, type BreakdownTag } from '../budgetSources';
 import { MARKUP_PCT, type BudgetRow } from '../jcbMockData';
 import { JOBS, rowsForJob, statsForJob } from '../jcbJobs';
@@ -113,6 +113,10 @@ export default function JobCostingBudget({ onBack }: { onBack?: () => void; onOp
   const [collapsedCats, setCollapsedCats] = useState<Set<string>>(new Set());
   // Chosen from the Review panel, not from a control on the page.
   const aiVariant: AiVariant = useReviewSettings().aiEntry;
+  const insightEntry = useReviewSettings().insightEntry;
+  const autoHl = useReviewSettings().autoHighlight;
+  // Set when the builder asks the agent to highlight something. The grid stays untouched otherwise.
+  const hlAskedCodes = useRef<string[] | null>(null);
   const isCell = aiVariant === 'cell' || aiVariant === 'compare';
   const [aiOpen, setAiOpen] = useState(false);
   const [detailRow, setDetailRow] = useState<BudgetRow | null>(null);
@@ -520,7 +524,12 @@ export default function JobCostingBudget({ onBack }: { onBack?: () => void; onOp
     const prose = [o.text, o.why, ...(o.suggest ?? [])].join('\n');
     const cites: Source[] = ROWS.filter(r => prose.includes(`${r.code} ${r.name}`)).map(r => ({ kind: 'cost_code' as const, id: r.code, code: r.code, label: `${r.code} ${r.name}` }));
     cites.push(...recordsMentioned(prose, ROWS, jobId === 'sample'));
-    return { ...o, cites, highlights: undefined, scope: `Based on ${currentJob.name}`, sections: o.sections?.map(sec => ({ ...sec, rows: cite(sec.rows) })) };
+    // "Highlight the over budget codes": the answer says so and the grid lights up when it lands.
+    const asksHl = /\b(highlight|point out|call out|mark up|flag)\b/i.test(q);
+    const hlCodes = new Set<string>([...cites, ...(o.sections ?? []).flatMap(sec => cite(sec.rows).map(r => (r as { source?: Source }).source).filter((x): x is Source => !!x))].filter(c => c.kind === 'cost_code' && c.code).map(c => c.code as string));
+    if (asksHl) hlAskedCodes.current = hlCodes.size ? Array.from(hlCodes) : null;
+    const text = asksHl && hlCodes.size ? `${o.text} I highlighted ${hlCodes.size === 1 ? 'it' : 'them'} in the grid.` : o.text;
+    return { ...o, text, cites, highlights: autoHl === 'cells' ? o.highlights : undefined, scope: `Based on ${currentJob.name}`, sections: o.sections?.map(sec => ({ ...sec, rows: cite(sec.rows) })) };
   };
 
   // Switching jobs (picker or an answer row) keeps the thread, marks the change, and drops stale highlights.
@@ -583,13 +592,26 @@ export default function JobCostingBudget({ onBack }: { onBack?: () => void; onOp
     setManualHl([]);
     setHlDismissedAt(t.messages.length);
   };
+  // A source can point at a cost code the current filters hide. Say so and offer to update the view, instead of changing it silently.
+  const [viewNote, setViewNote] = useState<{ text: string; run: () => void } | null>(null);
+  const skipGuard = useRef(false);
+  const guardView = (codes: string[], go: () => void): boolean => {
+    if (skipGuard.current) { skipGuard.current = false; setViewNote(null); return false; }
+    const hidden = codes.filter(c => !rows.some(r => r.code === c));
+    if (!hidden.length) { setViewNote(null); return false; }
+    const names = hidden.map(c => { const r = ROWS.find(x => x.code === c); return r ? `${r.code} ${r.name}` : c; });
+    const text = hidden.length === 1 ? `${names[0]} isn't in your current view.` : `${hidden.length} of these cost codes aren't in your current view.`;
+    setViewNote({ text, run: () => { setSearch(''); setAiFilter({ over: false, category: null }); setViewNote(null); window.setTimeout(() => { skipGuard.current = true; go(); }, 60); } });
+    return true;
+  };
   const chatUi: ChatUi = {
     leading: <ScopeChip jobs={JOBS} currentName={currentJob.name} scope={scope} currentId={jobId} onChange={aiVariant === 'cell' ? undefined : setScope} />,
     selectJob: (id) => switchJob(id, true),
     hlDismissedAt,
     sourceCard: (src) => cardFor(src, ROWS),
     highlightCodes: (codes) => {
-      setView('all'); setSearch(''); setAiFilter({ over: false, category: null });
+      if (guardView(codes, () => chatUi.highlightCodes?.(codes))) return;
+      setView('all');
       setCollapsedCats(prev => { const n = new Set(prev); ROWS.filter(r => codes.includes(r.code)).forEach(r => n.delete(r.category)); return n; });
       setTagHl(null); setManualHl([]); setRowHl(codes);
       if (window.innerWidth <= 768) setAiOpen(false);
@@ -598,7 +620,8 @@ export default function JobCostingBudget({ onBack }: { onBack?: () => void; onOp
     previewSource: (src) => {
       if (!src?.code) { setRowHl([]); setTagHl(null); return; }
       const row = ROWS.find(r => r.code === src.code);
-      setView('all'); setSearch(''); setAiFilter({ over: false, category: null });
+      if (guardView([src.code], () => chatUi.previewSource?.(src))) return;
+      setView('all');
       if (row) setCollapsedCats(prev => { const n = new Set(prev); n.delete(row.category); return n; });
       setTagHl(null); setManualHl([]); setRowHl([src.code]);
       // The row opens with the card, so the related records the card links to are already on screen.
@@ -609,7 +632,9 @@ export default function JobCostingBudget({ onBack }: { onBack?: () => void; onOp
     openSource: (src, asEntity) => {
       // Opening a record closes any source card that is still open, so a card never sits on top of the record.
       if (asEntity) window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }));
-      setView('all'); setSearch(''); setTagHl(null); setAiFilter({ over: false, category: null });
+      if (!asEntity && src.code && src.kind !== 'job_total' && guardView([src.code], () => chatUi.openSource?.(src, asEntity))) return;
+      setView('all'); setTagHl(null);
+      if (asEntity) { setSearch(''); setAiFilter({ over: false, category: null }); }
       const row = ROWS.find(r => r.code === src.code);
       if (row) {
         setCollapsedCats(prev => { const n = new Set(prev); n.delete(row.category); return n; });
@@ -630,6 +655,17 @@ export default function JobCostingBudget({ onBack }: { onBack?: () => void; onOp
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [aiVariant]);
   const lastAi = [...chat.messages].reverse().find(m => m.role === 'ai');
+  // The grid highlights when the builder asked for it ("highlight the over budget codes"), or when Auto highlight is on.
+  useEffect(() => {
+    const last = chat.messages[chat.messages.length - 1];
+    if (!last || last.role !== 'ai') return;
+    if (hlAskedCodes.current) { const codes = hlAskedCodes.current; hlAskedCodes.current = null; chatUi.highlightCodes?.(codes); return; }
+    if (autoHl !== 'rows') return;
+    const fromRows = (last.sections ?? []).flatMap(sec => sec.rows).map(r => r.source).filter((x): x is Source => !!x && x.kind === 'cost_code' && !!x.code);
+    const codes = Array.from(new Set([...(last.cites ?? []).filter(c => c.kind === 'cost_code' && c.code), ...fromRows].map(c => c.code as string)));
+    if (codes.length) chatUi.highlightCodes?.(codes); else setRowHl([]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [chat.messages.length]);
   const highlights: Highlight[] = manualHl.length ? manualHl : hlDismissedAt === chat.messages.length ? [] : (lastAi?.hl ?? []);
   const tableRef = useRef<HTMLTableElement>(null);
   const COL_INDEX: Record<string, number> = { orig: 2, rev: 3, com: 4, act: 5, bv: 6, proj: 7, ctt: 8, rvp: 9, ocp: 10, rcp: 11, ai: 12, rti: 13 };
@@ -824,6 +860,7 @@ export default function JobCostingBudget({ onBack }: { onBack?: () => void; onOp
       </div>
 
       {/* ─── View bar ─── */}
+      {(isCell || aiVariant === 'view') && insightEntry === 'strip' && !aiOpen && <InsightLine insights={insights} onAsk={askAi} />}
       <div className="jcb-viewbar">
         <label className="jcb-view-label" htmlFor="jcb-view">View</label>
         <div className="jcb-view-select">
@@ -842,6 +879,13 @@ export default function JobCostingBudget({ onBack }: { onBack?: () => void; onOp
             <button type="button" onClick={() => { setManualHl([]); setHlDismissedAt(chat.messages.length); }}>Clear</button>
           </span>
         )}
+        {viewNote && (
+          <span className="jcb-hl-chip jcb-view-note">
+            {viewNote.text} Update the view to see it.
+            <button type="button" onClick={viewNote.run}>Update view</button>
+            <button type="button" aria-label="Dismiss" onClick={() => setViewNote(null)}>&times;</button>
+          </span>
+        )}
         {aiVariant === 'view' && !aiOpen && (
           <AiViewBar
             onSubmit={runView}
@@ -857,7 +901,7 @@ export default function JobCostingBudget({ onBack }: { onBack?: () => void; onOp
             <input type="text" autoFocus placeholder="Search cost codes" value={search} onChange={(e) => setSearch(e.target.value)} />
           </label>
         )}
-        {(isCell || aiVariant === 'view') && <InsightsFlyout insights={insights} onShow={showInsight} onAsk={askAi} />}
+        {(isCell || aiVariant === 'view') && insightEntry === 'flyout' && <InsightsFlyout insights={insights} onShow={showInsight} onAsk={askAi} />}
       </div>
 
 
@@ -1124,6 +1168,7 @@ export default function JobCostingBudget({ onBack }: { onBack?: () => void; onOp
         onAsk={() => { const q = cellPop.spec.ask; setCellPop(null); askAi(q); }}
       />
     )}
+    {isCell && insightEntry === 'tab' && !aiOpen && <InsightTab insights={insights} onAsk={askAi} />}
     {aiVariant === 'bar' && !aiOpen && <FloatingBar chat={chat} setOpen={setAiOpen} />}
     {aiVariant === 'floating' && (aiOpen
       ? <ChatSurface chat={chat} mode="floating" onClose={closeAgent} />

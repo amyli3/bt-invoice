@@ -307,3 +307,45 @@ export function JobRail({ jobs, currentId, overIds, open, onToggle, onSelect, al
     </aside>
   );
 }
+
+
+/* ── Insight entry options: a strip above the grid and an edge tab ── */
+
+export function InsightLine({ insights, onAsk }: { insights: Insight[]; onAsk: (q: string) => void }) {
+  const [i, setI] = useState(0);
+  if (!insights.length) return null;
+  const cur = insights[Math.min(i, insights.length - 1)];
+  return (
+    <div className={`ba-strip ba-strip-${cur.tone}`} role="region" aria-label="Insights">
+      <SparkIcon size={16} />
+      <div className="ba-strip-text"><b>{cur.title}.</b> <span>{cur.body}</span></div>
+      <button type="button" className="ba-strip-act" onClick={() => onAsk(cur.ask)}>Ask why</button>
+      {insights.length > 1 && (
+        <span className="ba-strip-nav">
+          <button type="button" aria-label="Previous insight" onClick={() => setI((i - 1 + insights.length) % insights.length)}>&lsaquo;</button>
+          {Math.min(i, insights.length - 1) + 1} of {insights.length}
+          <button type="button" aria-label="Next insight" onClick={() => setI((i + 1) % insights.length)}>&rsaquo;</button>
+        </span>
+      )}
+    </div>
+  );
+}
+
+export function InsightTab({ insights, onAsk }: { insights: Insight[]; onAsk: (q: string) => void }) {
+  if (!insights.length) return null;
+  const top = insights[0];
+  return (
+    <div className="ba-tab">
+      <div className="ba-tab-card">
+        <BdsBadge text={top.kicker} displayType="info" />
+        <div className="ba-tab-title">{top.title}</div>
+        <div className="ba-tab-body">{top.body}</div>
+        <BdsButton displayType="primary" text="Ask why" icon={<SparkIcon size={14} />} onClick={() => onAsk(top.ask)} />
+      </div>
+      <button type="button" className="ba-tab-handle" aria-label={`${insights.length} insights. Open the budget agent`} onClick={() => onAsk(top.ask)}>
+        <SparkIcon size={14} />
+        <span>{insights.length} insight{insights.length === 1 ? '' : 's'}</span>
+      </button>
+    </div>
+  );
+}

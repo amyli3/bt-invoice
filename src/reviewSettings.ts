@@ -22,6 +22,8 @@ import { useEffect, useState } from 'react';
 export type ContractType = 'open-book' | 'fixed-price';
 export type ViewerRole = 'pm' | 'bookkeeper';
 export type AiEntry = 'cell' | 'compare' | 'view' | 'floating' | 'bar';
+export type InsightEntry = 'flyout' | 'strip' | 'tab';
+export type AutoHighlight = 'off' | 'rows' | 'cells';
 export type CoLayout = 'inline' | 'ownGrid';
 export type HiddenLinesLayout = 'oneLine' | 'totals' | 'summary';
 
@@ -31,6 +33,10 @@ export interface ReviewSettings {
   viewerRole: ViewerRole;
   // Which AI entry point the budget page shows.
   aiEntry: AiEntry;
+  // How the budget page surfaces high level insights.
+  insightEntry: InsightEntry;
+  // Whether the grid highlights on its own when the agent answers.
+  autoHighlight: AutoHighlight;
   coLayout: CoLayout;
   // How the client preview reads with "Hide line items" on.
   hiddenLinesLayout: HiddenLinesLayout;
@@ -41,6 +47,8 @@ const DEFAULTS: ReviewSettings = {
   contractType: 'fixed-price',
   viewerRole: 'pm',
   aiEntry: 'cell',
+  insightEntry: 'strip',
+  autoHighlight: 'off',
   coLayout: 'inline',
   hiddenLinesLayout: 'oneLine',
 };

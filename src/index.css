@@ -10300,6 +10300,29 @@ body:has(.jcb-selm, .jcb-invm, .jcb-allow, .jcb-pom, .jcb-copage) .rf-pill-bar {
 .jcb-tag-amt { position: relative; z-index: 1; background: inherit; }
 .jcb-pom > .jcb-selm-x { left: auto; right: 16px; }
 .jcb-pom > .jcb-selm-head { padding: 22px 64px 14px 40px; }
-/* Inline sources read as dotted-underline text, like the column header terms: no box, no fill. */
-.ba-cite:not(.ba-cite-more) { display: inline; height: auto; padding: 0; margin: 0; border: 0; border-radius: 0; background: transparent; color: inherit; font-size: inherit; line-height: inherit; border-bottom: 1px dotted currentColor; text-decoration: none; }
-.ba-cite:not(.ba-cite-more):hover, .ba-cite:not(.ba-cite-more):focus-visible, .ba-cite:not(.ba-cite-more)[aria-expanded="true"] { background: transparent; border: 0; border-bottom: 1px solid currentColor; text-decoration: none; }
+
+/* Insight entry options */
+.ba-strip { display: flex; align-items: center; gap: 12px; margin: 0 0 12px; padding: 10px 14px; border: 1px solid var(--bds-color-blue-20, #cfe0ff); border-radius: 8px; background: var(--bds-color-blue-5, #f3f7ff); color: var(--bt-midnight, #0f1d3d); font-size: 14px; }
+.ba-strip > svg { color: var(--bds-color-blue-60); flex: none; }
+.ba-strip-text { flex: 1; min-width: 0; }
+.ba-strip-text span { color: #475069; }
+.ba-strip-act { border: 0; background: var(--bds-color-blue-60); color: #fff; border-radius: 6px; padding: 6px 12px; font: inherit; font-weight: 600; cursor: pointer; flex: none; }
+.ba-strip-act:hover { background: var(--bds-color-blue-70); }
+.ba-strip-link { border: 0; background: transparent; color: var(--bds-color-blue-70); font: inherit; text-decoration: underline; cursor: pointer; flex: none; }
+.ba-strip-nav { display: inline-flex; align-items: center; gap: 6px; color: #475069; font-size: 13px; flex: none; }
+.ba-strip-nav button { border: 0; background: transparent; font-size: 18px; line-height: 1; cursor: pointer; color: #475069; padding: 0 4px; }
+.ba-tab { position: fixed; right: 0; top: 46%; z-index: 55; display: flex; align-items: stretch; transform: translateX(calc(100% - 40px)); transition: transform .18s ease; }
+.ba-tab:hover, .ba-tab:focus-within { transform: translateX(0); }
+.ba-tab-handle { width: 40px; border: 1px solid var(--bds-color-blue-60); border-right: 0; border-radius: 10px 0 0 10px; background: #fff; color: var(--bds-color-blue-70); display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 8px; padding: 12px 0; font: inherit; font-size: 12px; font-weight: 600; cursor: pointer; box-shadow: -4px 4px 14px rgba(15,29,61,.12); }
+.ba-tab-handle span { writing-mode: vertical-rl; }
+.ba-tab-card { width: 300px; background: #fff; border: 1px solid #e2e8f0; border-right: 0; padding: 16px; display: flex; flex-direction: column; gap: 8px; align-items: flex-start; box-shadow: -4px 4px 14px rgba(15,29,61,.12); }
+.ba-tab-title { font-weight: 600; font-size: 15px; color: var(--bt-midnight, #0f1d3d); }
+.ba-tab-body { font-size: 13px; color: #475069; }
+
+.ba-strip-text { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+/* Inline sources are blue links: a cost code highlights its row, a record opens. */
+.ba-cite:not(.ba-cite-more) { display: inline; height: auto; padding: 0; margin: 0; border: 0; border-radius: 0; background: transparent; color: #0B4EFF; font-size: inherit; line-height: inherit; text-align: left; text-decoration: none; cursor: pointer; }
+.ba-cite:not(.ba-cite-more):hover, .ba-cite:not(.ba-cite-more):focus-visible { background: transparent; border: 0; color: #0838B8; text-decoration: underline; outline: none; }
+
+.jcb-view-note { background: var(--bds-color-amber-5, #fff7e6); color: #7a4b00; }
+.jcb-view-note button { color: #7a4b00; }

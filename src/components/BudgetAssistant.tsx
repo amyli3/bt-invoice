@@ -165,7 +165,7 @@ export function useBudgetChat(answer: (q: string) => AiReply, onShow?: () => voi
 type Chat = ReturnType<typeof useBudgetChat>;
 
 /** Short label/value tables under an answer, so numbers are scannable instead of buried in a sentence. */
-export function Sections({ sections, card, open, preview }: { sections?: FactSection[]; card?: (s: Source) => SourceCard | null; open?: (s: Source) => void; preview?: (s: Source | null) => void }) {
+export function Sections({ sections, open, preview, claimed }: { sections?: FactSection[]; open?: (s: Source, entity?: boolean) => void; preview?: (s: Source | null) => void; claimed?: Set<string> }) {
   if (!sections?.length) return null;
   // A total with no title of its own belongs to the list above it: one card, not two.
   const merged = sections.reduce<FactSection[]>((acc, sec) => {
@@ -174,6 +174,10 @@ export function Sections({ sections, card, open, preview }: { sections?: FactSec
     else acc.push(sec);
     return acc;
   }, []);
+  // A source is a link only the first time it appears in an answer. Later mentions are plain text.
+  const seenKeys = new Set<string>(claimed ?? []);
+  const linkRow = new Map<object, boolean>();
+  merged.forEach(sec => sec.rows.forEach(r => { if (!r.source) return; const k = srcKey(r.source); linkRow.set(r, !seenKeys.has(k)); seenKeys.add(k); }));
   return (
     <div className="ba-facts">
       {merged.map((sec, i) => (
@@ -182,7 +186,7 @@ export function Sections({ sections, card, open, preview }: { sections?: FactSec
           <dl>
             {sec.rows.map(r => (
               <div key={r.label} className={`ba-fact-row ${r.strong ? 'is-strong' : ''}`}>
-                <dt>{r.source && open ? <CitedLabel source={r.source} label={r.label} card={card} open={open} preview={preview} /> : r.label}</dt><dd className={r.bad ? 'is-bad' : ''}>{r.value}</dd>
+                <dt>{r.source && open && linkRow.get(r) ? <CitedLabel source={r.source} label={r.label} open={open} preview={preview} /> : r.label}</dt><dd className={r.bad ? 'is-bad' : ''}>{r.value}</dd>
               </div>
             ))}
           </dl>
@@ -305,47 +309,36 @@ function RefList({ refs, open, highlight }: { refs: { source: Source; sub: strin
   );
 }
 
-function CitedText({ text, cites, card, open, preview }: { text: string; cites?: Source[]; card?: (s: Source) => SourceCard | null; open?: (s: Source) => void; preview?: (s: Source | null) => void }) {
-  if (!cites?.length || !open) return <>{text}</>;
-  const esc = (x: string) => x.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-  const parts = text.split(new RegExp('(' + cites.map(c => esc(c.label)).join('|') + ')'));
-  return <>{parts.map((p, i) => { const c = cites.find(x => x.label === p); return c ? <CitedLabel key={i} source={c} label={p} card={card} open={open} preview={preview} /> : p; })}</>;
+const srcKey = (s: Source) => `${s.kind}:${s.id}`;
+const citeRegex = (cites: Source[]) => new RegExp('(' + cites.map(c => c.label.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('|') + ')');
+/** The sources a piece of text mentions, in order. */
+function mentions(text: string | undefined, cites?: Source[]): Source[] {
+  if (!text || !cites?.length) return [];
+  return text.split(citeRegex(cites)).map(p => cites.find(x => x.label === p)).filter((c): c is Source => !!c);
+}
+/** Which mentions become links: a source is clickable the first time it appears in an answer, in reading order. */
+function planLinks(m: AiMsg) {
+  const seen = new Set<string>();
+  const take = (text?: string): Set<number> => { const out = new Set<number>(); mentions(text, m.cites).forEach((c, i) => { const k = srcKey(c); if (!seen.has(k)) { seen.add(k); out.add(i); } }); return out; };
+  const lead = take(m.text);
+  const claimed = new Set(seen);
+  m.sections?.forEach(sec => sec.rows.forEach(r => { if (r.source) seen.add(srcKey(r.source)); }));
+  const why = take(m.why);
+  const suggest = (m.suggest ?? []).map(x => take(x));
+  return { lead, claimed, why, suggest };
 }
 
-function CitedLabel({ source, label, card, open, preview }: { source: Source; label: string; card?: (s: Source) => SourceCard | null; open: (s: Source) => void; preview?: (s: Source | null) => void }) {
-  const [tip, setTip] = useState<{ x: number; y: number; below: boolean } | null>(null);
-  // The card stays open while the pointer is on the chip or on the card, so a link inside it can be clicked.
-  const inside = useRef(false); const closeTimer = useRef(0);
-  // Clicking the chip or a line in its card pins the card open until its close button is used. Hovering alone still closes it.
-  const [pinned, setPinned] = useState(false);
-  const keepOpen = () => { inside.current = true; window.clearTimeout(closeTimer.current); };
-  const closeSoon = () => { inside.current = false; window.clearTimeout(closeTimer.current); closeTimer.current = window.setTimeout(() => { if (!inside.current && !pinnedRef.current) setTip(null); }, 220); };
-  const pinnedRef = useRef(false); pinnedRef.current = pinned;
-  const closeCard = () => { setPinned(false); setTip(null); };
-  // A cost code has nothing to preview: selecting it takes you to its row. A record (change order, PO, bill) shows its card on hover or focus, and selecting it opens the record.
+function CitedText({ text, cites, open, preview, linked }: { text: string; cites?: Source[]; open?: (s: Source, entity?: boolean) => void; preview?: (s: Source | null) => void; linked?: Set<number> }) {
+  if (!cites?.length || !open) return <>{text}</>;
+  const parts = text.split(citeRegex(cites));
+  let n = 0;
+  return <>{parts.map((p, i) => { const c = cites.find(x => x.label === p); if (!c) return p; const idx = n++; return !linked || linked.has(idx) ? <CitedLabel key={i} source={c} label={p} open={open} preview={preview} /> : p; })}</>;
+}
+
+/** An inline source. A cost code highlights its row in the grid. A record (change order, bill, selection, invoice and the like) opens. */
+function CitedLabel({ source, label, open, preview }: { source: Source; label: string; open: (s: Source, entity?: boolean) => void; preview?: (s: Source | null) => void }) {
   const isCode = source.kind === 'cost_code' || source.kind === 'job_total';
-  const show = (el: HTMLElement) => {
-    // A cost code in a table row already has its number beside it. Inside a sentence it gets a one line status instead of a card.
-    if (source.kind === 'job_total') return;
-    keepOpen();
-    const r = el.getBoundingClientRect(); const below = r.top < 340;
-    setTip({ x: Math.min(Math.max(8, r.left), window.innerWidth - 328), y: below ? r.bottom + 6 : r.top - 6, below });
-  };
-  useEffect(() => {
-    if (!tip) return;
-    const k = (e: KeyboardEvent) => { if (e.key === 'Escape') closeCard(); };
-    window.addEventListener('keydown', k);
-    return () => window.removeEventListener('keydown', k);
-  }, [tip]);
-  const full = tip && card ? card(source) : null;
-  // Inside a sentence a cost code gets a one line status. In the sources line and table rows it gets the full card.
-  const c = full;
-  return (
-    <>
-      <button type="button" className="ba-cite" onMouseEnter={e => show(e.currentTarget)} onFocus={e => show(e.currentTarget)} onMouseLeave={closeSoon} onBlur={closeSoon} onClick={() => { if (pinned) closeCard(); else if (tip && c) setPinned(true); else setTip(null); if (isCode) preview?.(source); else open(source); }}>{label}</button>
-      {tip && c && <SourceCardView card={{ ...c, hint: undefined }} x={tip.x} y={tip.y} below={tip.below} onEnter={full && c === full ? keepOpen : undefined} onLeave={closeSoon} onClose={pinned ? closeCard : undefined} onOpenSource={full && c === full ? (s => { if (s.kind === 'cost_code') { setPinned(true); open(s); } else { closeCard(); (open as (s: Source, entity?: boolean) => void)(s, true); } }) : undefined} titleSource={full && c === full && !isCode ? source : undefined} />}
-    </>
-  );
+  return <button type="button" className="ba-cite" onClick={() => { if (isCode) preview?.(source); else open(source, true); }}>{label}</button>;
 }
 
 export function SourceCardView({ card: c, x, y, below, onClose, action, onOpenSource, onEnter, onLeave, titleSource }: { card: SourceCard; x: number; y: number; below: boolean; onClose?: () => void; action?: { label: string; run: () => void }; onOpenSource?: (s: Source) => void; onEnter?: () => void; onLeave?: () => void; titleSource?: Source }) {
@@ -397,17 +390,18 @@ function Msg({ m, i, chat, isLast }: { m: AiMsg; i: number; chat: Chat; isLast: 
       <div className="ba-msg ba-msg-user">{m.text}</div>
     </div>
   );
+  const plan = m.role === 'ai' ? planLinks(m) : null;
   return (
     <div className={`ba-msg ba-msg-${m.role}`}>
       {m.role === 'ai' && m.steps && <ChainOfThought steps={m.steps} />}
-      {m.role === 'ai' ? <div className={m.sections?.length || m.jobs?.length ? 'ba-lead' : ''}><CitedText text={m.text} cites={m.cites} card={chat.sourceCard} open={chat.openSource} preview={chat.previewSource} /></div> : m.text}
-      <Sections sections={m.sections} card={chat.sourceCard} open={chat.openSource} preview={chat.previewSource} />
+      {m.role === 'ai' ? <div className={m.sections?.length || m.jobs?.length ? 'ba-lead' : ''}><CitedText text={m.text} cites={m.cites} open={chat.openSource} preview={chat.previewSource} linked={plan?.lead} /></div> : m.text}
+      <Sections sections={m.sections} open={chat.openSource} preview={chat.previewSource} claimed={plan?.claimed} />
       {m.calc && <Calculation calc={m.calc} />}
-      {m.why && <div className="ba-why"><div className="ba-why-title">Why it went over</div><p><CitedText text={m.why} cites={m.cites} card={chat.sourceCard} open={chat.openSource} preview={chat.previewSource} /></p></div>}
+      {m.why && <div className="ba-why"><div className="ba-why-title">Why it went over</div><p><CitedText text={m.why} cites={m.cites} open={chat.openSource} preview={chat.previewSource} linked={plan?.why} /></p></div>}
       {m.suggest && m.suggest.length > 0 && (
         <div className="ba-suggest">
           <div className="ba-why-title">Suggested next steps</div>
-          <ul>{m.suggest.map(x => <li key={x}><CitedText text={x} cites={m.cites} card={chat.sourceCard} open={chat.openSource} preview={chat.previewSource} /></li>)}</ul>
+          <ul>{m.suggest.map((x, qi) => <li key={x}><CitedText text={x} cites={m.cites} open={chat.openSource} preview={chat.previewSource} linked={plan?.suggest[qi]} /></li>)}</ul>
         </div>
       )}
       {m.jobs && m.jobs.length > 0 && (
