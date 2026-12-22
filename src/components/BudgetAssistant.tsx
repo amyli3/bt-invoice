@@ -112,9 +112,13 @@ export function useBudgetChat(answer: (q: string) => AiReply, onShow?: () => voi
   const [queue, setQueue] = useState<string[]>([]);
   const busyRef = useRef(false);
   busyRef.current = busy;
-  const send = useCallback((q: string) => {
+  const queueRef0 = useRef<string[]>([]);
+  queueRef0.current = queue;
+  // `once` is for buttons like Ask why: asking what is already running or waiting is ignored instead of queued again.
+  const send = useCallback((q: string, once?: boolean) => {
     const text = q.trim();
     if (!text) return;
+    if (once && busyRef.current && (lastQ.current === text || queueRef0.current.includes(text))) return;
     if (busyRef.current) { setQueue(qs => qs.length >= MAX_QUEUED ? qs : [...qs, text]); return; }
     ask(text);
   }, [ask]);
@@ -417,12 +421,6 @@ function Msg({ m, i, chat, isLast }: { m: AiMsg; i: number; chat: Chat; isLast: 
       )}
       {m.refs && m.refs.length > 0 && <RefList refs={m.refs} open={chat.openSource} highlight={chat.highlightCodes} />}
       {m.hint && <div className="ba-hint">{m.hint}</div>}
-      {m.hl && m.hl.length > 0 && (
-        <div className="ba-hl-note">
-          {m.hl.length} cell{m.hl.length === 1 ? '' : 's'} highlighted in the grid
-          {isLast && chat.show && chat.hlDismissedAt === chat.messages.length && <BdsButton displayType="tertiary" text="Show me" onClick={chat.show} />}
-        </div>
-      )}
       {isLast && ((m.actions && m.actions.length > 0) || false) && (
         <div className="ba-actions">
           {m.actions?.map(a => <BdsButton key={a.label} displayType="secondary" text={a.label} onClick={a.run} />)}

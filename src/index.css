@@ -10358,3 +10358,132 @@ body:has(.jcb-selm, .jcb-invm, .jcb-allow, .jcb-pom, .jcb-copage) .rf-pill-bar {
 .jcb-ent-dock input, .jcb-ent-dock select { min-width: 0; max-width: 100%; }
 .jcb-ent-dock [style*="overflow-y: auto"] { overflow-x: hidden; }
 .jcb-ent-dock [style*="min-width: 980px"] { min-width: 980px; }
+
+/* Tablet with the agent docked: the page is about 450px wide, so the header and summary wrap instead of running under the panel. */
+@media (min-width: 769px) and (max-width: 1100px) {
+  .jcb-shell.has-panel .jcb-header { flex-wrap: wrap; gap: 8px 12px; }
+  .jcb-shell.has-panel .jcb-header-left { flex: 1 1 100%; min-width: 0; }
+  .jcb-shell.has-panel .jcb-header-right { flex-wrap: wrap; margin-left: auto; }
+  .jcb-shell.has-panel .jcb-summary { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+  .jcb-shell.has-panel .jcb-sum-group, .jcb-shell.has-panel .jcb-sum-group:first-child, .jcb-shell.has-panel .jcb-sum-equation { display: contents; border: 0; padding: 0; margin: 0; }
+  .jcb-shell.has-panel .jcb-sum-op { display: none; }
+  .jcb-shell.has-panel .jcb-sum-group:first-child .ba-sum-tile { grid-column: 1 / -1; }
+  .jcb-shell.has-panel .jcb-viewbar { flex-wrap: wrap; gap: 10px; }
+}
+
+/* Phone: header actions wrap instead of running off the page. */
+@media (max-width: 768px) {
+  .jcb-header { flex-wrap: wrap; gap: 10px; }
+  .jcb-header-left { flex: 1 1 100%; min-width: 0; }
+  .jcb-header-right { flex-wrap: wrap; gap: 8px; max-width: 100%; }
+  .jcb-shell { max-width: 100vw; overflow-x: hidden; }
+}
+
+/* Insight written into a summary card */
+.ba-note-list { grid-column: 1 / -1; display: flex; flex-direction: column; gap: 8px; margin-top: 14px; padding-top: 12px; border-top: 1px solid var(--g200, #e2e8f0); }
+.ba-note { display: flex; align-items: flex-start; gap: 8px; font-size: 13px; line-height: 1.45; color: #334155; }
+.ba-note > svg { flex: none; margin-top: 2px; color: #2563eb; }
+.ba-note-red > svg { color: #dc2626; }
+.ba-note-amber > svg { color: #b45309; }
+.ba-note-text { flex: 1; min-width: 0; }
+.ba-note-text b { color: #0f172a; font-weight: 600; }
+.ba-note-act { flex: none; border: 0; background: none; padding: 0; font: inherit; font-weight: 600; color: #0B4EFF; cursor: pointer; }
+.ba-note-act:hover { text-decoration: underline; color: #0838B8; }
+
+/* Insight chips under the summary figure they explain: short, in the same family as the status chips. */
+.ob-ichips { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 10px; }
+.ob-ichip { display: inline-flex; align-items: center; gap: 5px; align-self: flex-start; border: 1px solid transparent; border-radius: 999px; padding: 3px 10px; font: inherit; font-size: 12px; font-weight: 500; line-height: 1.3; cursor: pointer; margin-top: 6px; text-align: left; white-space: nowrap; }
+.ob-ichips .ob-ichip { margin-top: 0; }
+.ob-ichip > svg { flex: none; }
+.ob-ichip:hover { text-decoration: underline; }
+.ob-ichip-red { background: #fef2f2; color: #b91c1c; border-color: #fecaca; }
+.ob-ichip-amber { background: #fffbeb; color: #92400e; border-color: #fde68a; }
+.ob-ichip-blue { background: #eff6ff; color: #1d4ed8; border-color: #bfdbfe; }
+
+/* One quiet chip, the top insight only, neutral like the margin chip. Only the icon carries color. */
+.ob-ichip { background: #f1f5f9 !important; color: #334155 !important; border-color: transparent !important; }
+.ob-ichip > svg { color: #2563eb; }
+.ob-ichip:hover { background: #e2e8f0 !important; }
+
+/* Open book: the top insight is a third card to the right of the two summary cards. */
+.ob-cards.has-insight { grid-template-columns: 1fr 1fr minmax(210px, .6fr); }
+.ob-insight-card { display: flex; flex-direction: column; align-items: flex-start; gap: 4px; justify-content: center; }
+.ob-insight-card .ob-label { display: flex; align-items: center; gap: 6px; }
+.ob-insight-card .ob-label > svg { color: #2563eb; }
+.ob-insight-sub { font-size: 13px; line-height: 1.4; color: var(--g600, #475569); }
+.ob-insight-act { border: 0; background: none; padding: 0; margin-top: 4px; font: inherit; font-size: 13px; font-weight: 600; color: #0B4EFF; cursor: pointer; }
+.ob-insight-act:hover { text-decoration: underline; color: #0838B8; }
+@media (max-width: 1100px) { .ob-cards.has-insight { grid-template-columns: 1fr; } }
+
+/* Fixed price: the insight is one more summary tile at the end of the row. */
+.jcb-sum-insight { display: flex; flex-direction: column; align-items: flex-start; gap: 4px; margin-left: 28px; padding-left: 28px; border-left: 1px solid var(--g200, #e2e8f0); max-width: 260px; }
+.jcb-sum-insight .jcb-sum-label { display: flex; align-items: center; gap: 6px; }
+.jcb-sum-insight .jcb-sum-label > svg { color: #2563eb; }
+
+/* The insight block keeps to the height of its neighbours: label, figure, one line. */
+.ob-insight-row { display: flex; align-items: baseline; gap: 10px; width: 100%; min-width: 0; }
+.ob-insight-row .ob-insight-sub { flex: 1 1 auto; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.ob-insight-row .ob-insight-act { flex: none; margin-top: 0; }
+.ob-insight-card { justify-content: flex-start; gap: 8px; }
+.jcb-sum-insight { gap: 8px; max-width: 280px; }
+.jcb-sum-insight .ob-insight-row { align-items: center; }
+/* Open book with the insight card: tighten the two summary cards so the row keeps its height. */
+.ob-cards.has-insight { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) 230px; }
+.ob-cards.has-insight .ob-card:not(.ob-insight-card) { padding: 14px 16px; }
+.ob-cards.has-insight .ob-stat-lead { padding-right: 14px; margin-right: 14px; }
+.ob-cards.has-insight .ob-value { font-size: 20px; }
+
+/* Let the insight line use the room it has; it only truncates when there is none. */
+.jcb-sum-insight { max-width: none; flex: 1 1 320px; min-width: 0; }
+.ob-cards.has-insight { grid-template-columns: minmax(0, 1.1fr) minmax(0, 1.1fr) minmax(240px, .9fr); }
+.ob-cards.has-insight .ob-bar-top .ob-value { font-size: 17px; }
+.ob-cards.has-insight .ob-bar-top .ob-label { font-size: 11px; }
+
+.jcb-sum-insight { flex: 0 1 auto; margin-left: 24px; padding-left: 24px; }
+.ob-cards.has-insight { grid-template-columns: minmax(0, 1.2fr) minmax(0, 1.2fr) minmax(190px, .7fr); }
+.ob-cards.has-insight { grid-template-columns: minmax(0, 1.45fr) minmax(0, 1.25fr) minmax(180px, .55fr); }
+.ob-cards.has-insight .ob-bar-top { gap: 12px; }
+.ob-cards.has-insight { grid-template-columns: minmax(0, 1.4fr) minmax(0, 1.2fr) minmax(206px, .6fr); }
+.ob-cards.has-insight .ob-insight-card { padding-left: 14px; padding-right: 14px; }
+.ob-cards.has-insight { grid-template-columns: minmax(0, 1.3fr) minmax(0, 1.3fr) minmax(200px, .55fr); }
+.ob-cards.has-insight .ob-stat-lead { padding-right: 10px; margin-right: 10px; }
+
+/* Open book: a cost code selected from the agent's answer highlights its whole row. */
+.ob-table tr.ob-hl-row > td { background: var(--bds-color-blue-10) !important; box-shadow: inset 0 1px 0 var(--bds-color-blue-60), inset 0 -1px 0 var(--bds-color-blue-60); }
+.ob-table tr.ob-hl-row > td:first-child { box-shadow: inset 0 1px 0 var(--bds-color-blue-60), inset 0 -1px 0 var(--bds-color-blue-60), inset 2px 0 0 var(--bds-color-blue-60); }
+.ob-table tr.ob-hl-row > td:last-child { box-shadow: inset 0 1px 0 var(--bds-color-blue-60), inset 0 -1px 0 var(--bds-color-blue-60), inset -2px 0 0 var(--bds-color-blue-60); }
+/* The cost code name cell is a th, so the row highlight covers it too. */
+.ob-table tr.ob-hl-row > th.ob-sticky { background: var(--bds-color-blue-10) !important; box-shadow: inset 0 1px 0 var(--bds-color-blue-60), inset 0 -1px 0 var(--bds-color-blue-60), inset 2px 0 0 var(--bds-color-blue-60); }
+
+/* Insight card pager sits at the right of the kicker row */
+.ba-card-nav { margin-left: auto; font-size: 12px; font-weight: 400; text-transform: none; letter-spacing: 0; white-space: nowrap; }
+.ob-label:has(.ba-card-nav), .jcb-sum-label:has(.ba-card-nav) { display: flex; align-items: center; gap: 5px; width: 100%; }
+
+/* The insight block keeps one width while paging so the summary never shifts */
+.jcb-sum-insight { flex: 0 0 380px; width: 380px; box-sizing: border-box; }
+.jcb-sum-insight .ob-insight-row { width: 100%; }
+@media (max-width: 1100px) { .jcb-sum-insight { flex: 1 1 100%; width: auto; } }
+
+/* Suggested next step under an insight */
+.ob-insight-card, .jcb-sum-insight { gap: 4px; }
+.ob-insight-card .ob-insight-sub, .jcb-sum-insight .ob-insight-sub { display: block; width: 100%; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-size: 13px; color: #475069; }
+.ob-insight-actions { justify-content: space-between; }
+.ob-insight-fix { border: 0; background: none; padding: 0; font: inherit; font-size: 13px; font-weight: 600; color: #0B4EFF; cursor: pointer; white-space: nowrap; min-width: 0; overflow: hidden; text-overflow: ellipsis; text-align: left; }
+.ob-insight-fix:hover { text-decoration: underline; color: #0838B8; }
+.ob-insight-actions .ob-insight-act { margin-left: auto; }
+
+
+/* One quiet sentence under the summary */
+.ba-sentence { display: flex; align-items: center; gap: 8px; margin: 4px 0 12px; font-size: 14px; color: var(--bt-midnight, #0f1d3d); }
+.ba-sentence > svg { color: #2563eb; flex: none; }
+.ba-sentence-text { min-width: 0; }
+.ba-sentence-link { border: 0; background: none; padding: 0; font: inherit; font-size: 14px; font-weight: 600; color: #0B4EFF; cursor: pointer; white-space: nowrap; }
+.ba-sentence-link:hover { text-decoration: underline; color: #0838B8; }
+
+/* Insights button beside Budget agent */
+.ba-ins-btn-wrap { position: relative; }
+.ba-ins-count { background: #0B4EFF; color: #fff; border-radius: 999px; font-size: 11px; font-weight: 600; min-width: 18px; height: 18px; display: inline-flex; align-items: center; justify-content: center; padding: 0 5px; margin-left: 2px; }
+.ba-ins-pop { position: absolute; top: calc(100% + 6px); right: 0; z-index: 60; width: 380px; max-width: calc(100vw - 32px); background: #fff; border: 1px solid var(--g200, #e2e8f0); border-radius: 10px; box-shadow: 0 8px 24px rgba(15, 29, 61, .12); padding: 6px; }
+.ba-ins-row { display: flex; align-items: baseline; justify-content: space-between; gap: 14px; padding: 9px 10px; border-radius: 6px; font-size: 14px; }
+.ba-ins-row + .ba-ins-row { border-top: 1px solid #eef1f6; }
+.ba-ins-line { min-width: 0; }

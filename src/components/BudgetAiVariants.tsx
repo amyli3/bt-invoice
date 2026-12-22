@@ -11,6 +11,9 @@ import type { BudgetRow } from '../jcbMockData';
 export const fmt = (n: number) =>
   n.toLocaleString('en-US', { style: 'currency', currency: 'USD', minimumFractionDigits: 0, maximumFractionDigits: 0 });
 
+export const fmt2 = (n: number) =>
+  n.toLocaleString('en-US', { style: 'currency', currency: 'USD', minimumFractionDigits: 2, maximumFractionDigits: 2 });
+
 export type ExplainLine = { label: string; value: string; note: string; bad?: boolean };
 export type Explain = { title: string; summary: string; lines: ExplainLine[]; hl: Highlight[]; ask: string };
 
@@ -55,39 +58,72 @@ export function explainCategory(category: string, rows: BudgetRow[]): Explain {
 
 /* ── Insights ── */
 
-export type Insight = { id: string; tone: 'red' | 'amber' | 'blue'; kicker: string; title: string; body: string; hl: Highlight[]; ask: string };
+export type Insight = { id: string; tone: 'red' | 'amber' | 'blue'; kicker: string; title: string; body: string; hl: Highlight[]; ask: string; chip?: string; figure?: string; short?: string; line?: string; fix?: { label: string; ask: string; id?: string } };
+
+const noPoPhrase = (m: number, n: number) => (m === n ? (n === 1 ? 'It has no purchase order.' : 'None have a purchase order.') : `${m} have no purchase order.`);
 
 export function buildInsights(rows: BudgetRow[]): Insight[] {
-  const over = rows.map(r => ({ r, d: r.projectedCosts - r.revisedBudgetCosts })).filter(x => x.d > 0).sort((a, b) => b.d - a.d);
+  const over = rows.map(r => ({ r, d: r.projectedCosts - r.revisedBudgetCosts })).filter(x => x.d > 0.005).sort((a, b) => b.d - a.d);
   const totalOver = over.reduce((a, x) => a + x.d, 0);
   const out: Insight[] = [];
   if (over.length) {
     const top3 = over.slice(0, 3);
     const share = Math.round((top3.reduce((a, x) => a + x.d, 0) / totalOver) * 100);
+    // Costs that landed with no purchase order behind them were never committed before they hit the job.
+    const noPo = over.filter(x => x.r.committedCosts === 0);
+    const noPoAmt = noPo.reduce((a, x) => a + x.d, 0);
     out.push({
-      id: 'over', tone: 'red', kicker: 'Cost overrun',
+      id: 'over', tone: 'red', kicker: 'Cost overrun', figure: fmt2(totalOver), chip: `${fmt2(totalOver)} over on ${over.length} code${over.length === 1 ? '' : 's'}`,
+      short: `across ${over.length} cost code${over.length === 1 ? '' : 's'}${noPo.length ? '. ' + noPoPhrase(noPo.length, over.length) : ''}`,
+      line: `You're ${fmt2(totalOver)} over budget${noPo.length ? `, and ${noPo.length === over.length ? (over.length === 1 ? 'that code has' : 'none of the codes have') : noPo.length + ' of the ' + over.length + ' codes have no'}${noPo.length === over.length ? (over.length === 1 ? ' no' : '') : ''} purchase order${noPo.length === over.length && over.length > 1 ? 's' : ''}.` : ` across ${over.length} cost code${over.length === 1 ? '' : 's'}.`}`,
       title: `${over.length} cost codes are projected over budget`,
-      body: `${fmt(totalOver)} above plan. ${top3.map(x => x.r.name).join(', ')} make up ${share}% of it.`,
+      body: `${fmt2(totalOver)} above plan. ${top3.map(x => x.r.name).join(', ')} make up ${share}% of it.${noPo.length ? ` ${noPo.length} of the ${over.length} had no purchase order, so ${fmt2(noPoAmt)} of the overrun was never committed before it landed.` : ''}`,
       hl: over.map(x => ({ code: x.r.code, col: 'rvp' })),
       ask: 'Which cost codes are over budget?',
+      fix: { label: 'Review the bills', ask: 'Which cost codes are over budget?' },
     });
   }
-  // On-budget codes only: over-budget codes already have the overrun card.
-  const gaps = rows
-    .filter(r => r.actualCosts > 0 && r.revisedBudgetCosts && r.revisedOwnerPrice && r.projectedCosts <= r.revisedBudgetCosts)
-    .map(r => ({ r, gap: r.actualCosts / r.revisedBudgetCosts - r.amountInvoiced / r.revisedOwnerPrice, left: r.revisedOwnerPrice - r.amountInvoiced }))
-    .filter(x => x.gap > 0.2)
-    .sort((a, b) => b.left - a.left);
-  if (gaps.length) {
-    const g = gaps[0];
-    out.push({
-      id: 'bill', tone: 'blue', kicker: 'Billing behind work',
-      title: `${gaps.length} code${gaps.length === 1 ? ' is' : 's are'} invoiced behind what you've spent`,
-      body: `${g.r.name}: ${Math.round((g.r.actualCosts / g.r.revisedBudgetCosts) * 100)}% of budget spent, ${Math.round((g.r.amountInvoiced / g.r.revisedOwnerPrice) * 100)}% invoiced. ${fmt(g.left)} left to bill.`,
-      hl: gaps.flatMap(x => [{ code: x.r.code, col: 'ai' }, { code: x.r.code, col: 'act' }]),
-      ask: 'How much is left to invoice?',
+  // The dollar overrun understates the hit: the owner price is fixed, so every overrun dollar comes out of margin.
+  const price = rows.reduce((a, r) => a + r.revisedOwnerPrice, 0);
+  const rev = rows.reduce((a, r) => a + r.revisedBudgetCosts, 0);
+  const proj = rows.reduce((a, r) => a + r.projectedCosts, 0);
+  if (price > 0 && over.length) {
+    const planned = (price - rev) / price, now = (price - proj) / price;
+    if (planned - now > 0.003) out.push({
+      id: 'margin', tone: 'amber', kicker: 'Projected margin', figure: `${(now * 100).toFixed(1)}%`, chip: `Margin ${(now * 100).toFixed(1)}%`,
+      short: `down from ${(planned * 100).toFixed(1)}%`,
+      line: `Your margin is projected at ${(now * 100).toFixed(1)}%, down from ${(planned * 100).toFixed(1)}%.`,
+      title: 'Your margin is shrinking',
+      body: `The client price is fixed, so the ${fmt2(totalOver)} overrun comes straight out of profit: ${(planned * 100).toFixed(1)}% planned, ${(now * 100).toFixed(1)}% projected.`,
+      hl: over.map(x => ({ code: x.r.code, col: 'rvp' })),
+      ask: 'What is my projected margin?',
+      fix: { label: 'Review change orders', ask: 'What change orders do I have on this job?' },
     });
   }
+  // Spent but not yet invoiced: the builder is funding the job.
+  const ahead = rows.filter(r => r.actualCosts - r.amountInvoiced > 0.005);
+  const aheadAmt = ahead.reduce((a, r) => a + r.actualCosts - r.amountInvoiced, 0);
+  if (ahead.length >= 3) out.push({
+    id: 'cash', tone: 'blue', kicker: 'Spent, not invoiced', figure: fmt2(aheadAmt), chip: `${fmt2(aheadAmt)} spent, not invoiced`,
+    short: `across ${ahead.length} cost codes, not yet invoiced`,
+    title: `You've spent ${fmt2(aheadAmt)} more than you've invoiced`,
+    body: `Costs are ahead of invoices on ${ahead.length} of ${rows.length} cost codes, so you're covering that out of pocket until the next invoice goes out.`,
+    hl: ahead.flatMap(r => [{ code: r.code, col: 'ai' }, { code: r.code, col: 'act' }]),
+    ask: 'How much is left to invoice?',
+      fix: { label: 'Invoice the costs', ask: 'How much is left to invoice?' },
+  });
+  // Budget raised without raising the client price: cost the builder absorbed, not passed on.
+  const absorbed = rows.filter(r => r.revisedBudgetCosts > r.originalBudgetCosts && r.revisedOwnerPrice <= r.originalOwnerPrice);
+  const absorbedAmt = absorbed.reduce((a, r) => a + r.revisedBudgetCosts - r.originalBudgetCosts, 0);
+  if (absorbed.length) out.push({
+    id: 'price', tone: 'amber', kicker: 'Not passed to the client', figure: fmt2(absorbedAmt), chip: `${fmt2(absorbedAmt)} of cost, price unchanged`,
+    short: `added to ${absorbed.length} budget${absorbed.length === 1 ? '' : 's'} without raising the price`,
+    title: `${fmt2(absorbedAmt)} of added cost never reached the client price`,
+    body: `${absorbed.map(r => r.name).join(' and ')} ${absorbed.length === 1 ? 'was' : 'were'} budgeted higher than the original, but the client price stayed the same.`,
+    hl: absorbed.flatMap(r => [{ code: r.code, col: 'rev' }, { code: r.code, col: 'rvp' }]),
+    ask: 'What changed since the original budget?',
+      fix: { label: 'Review the changes', ask: 'What changed since the original budget?' },
+  });
   return out;
 }
 
@@ -255,7 +291,6 @@ export function AiViewBar({ onSubmit, busy, chips, result, onClearResult, sugges
                   <div className={result?.sections?.length ? 'ba-lead' : ''}>{result?.text}</div>
                   <Sections sections={result?.sections} />
                   {result?.hint && <div className="ba-hint">{result.hint}</div>}
-                  {result && result.hl > 0 && <div className="ba-hl-note"><span className="ba-hl-swatch" />{result.hl} cell{result.hl === 1 ? '' : 's'} highlighted in the grid</div>}
                 </div>
               )}
               {!busy && <button type="button" className="ba-link" onClick={onClearResult}>Dismiss</button>}
@@ -310,6 +345,72 @@ export function JobRail({ jobs, currentId, overIds, open, onToggle, onSelect, al
 
 
 /* ── Insight entry options: a strip above the grid and an edge tab ── */
+
+/** A short chip for one insight, shown under the summary figure it explains. The detail stays in the tooltip and the agent's answer. */
+export function InsightChip({ insight, onAsk }: { insight: Insight; onAsk: (q: string) => void }) {
+  if (!insight.chip) return null;
+  const go = (e: { stopPropagation: () => void }) => { e.stopPropagation(); onAsk(insight.ask); };
+  return (
+    <span role="link" tabIndex={0} className={`ob-ichip ob-ichip-${insight.tone}`} title={`${insight.title}. ${insight.body} Ask why.`} onClick={go} onKeyDown={e => { if (e.key === 'Enter') go(e); }}>
+      <SparkIcon size={12} />{insight.chip}
+    </span>
+  );
+}
+
+/* Pager for the summary insight card: ‹ 1 of 3 › */
+export function InsightNav({ n, i, setI }: { n: number; i: number; setI: (i: number) => void }) {
+  if (n < 2) return null;
+  return (
+    <span className="ba-strip-nav ba-card-nav">
+      <button type="button" aria-label="Previous insight" onClick={() => setI((i - 1 + n) % n)}>&lsaquo;</button>
+      {i + 1} of {n}
+      <button type="button" aria-label="Next insight" onClick={() => setI((i + 1) % n)}>&rsaquo;</button>
+    </span>
+  );
+}
+
+/* One quiet sentence about the most important thing, with a single link. */
+export function InsightSentence({ insight, onAct }: { insight?: Insight; onAct: (i: Insight) => void }) {
+  if (!insight) return null;
+  return (
+    <div className="ba-sentence" role="region" aria-label="Insight">
+      <SparkIcon size={15} />
+      <span className="ba-sentence-text">{(insight.line ?? insight.title).replace(/\.$/, '')}.</span>
+      <button type="button" className="ba-sentence-link" onClick={() => onAct(insight)}>{insight.fix?.label ?? 'Ask why'}</button>
+    </div>
+  );
+}
+
+/* Header button with a count. The summary stays untouched and the list opens from here. */
+export function InsightsButton({ insights, onAct }: { insights: Insight[]; onAct: (i: Insight) => void }) {
+  const [open, setOpen] = useState(false);
+  const ref = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (!open) return;
+    const down = (e: MouseEvent) => { if (ref.current && !ref.current.contains(e.target as Node)) setOpen(false); };
+    const key = (e: KeyboardEvent) => { if (e.key === 'Escape') setOpen(false); };
+    document.addEventListener('mousedown', down); document.addEventListener('keydown', key);
+    return () => { document.removeEventListener('mousedown', down); document.removeEventListener('keydown', key); };
+  }, [open]);
+  if (!insights.length) return null;
+  return (
+    <div className="ba-ins-btn-wrap" ref={ref}>
+      <button type="button" className="ba-ask-btn ba-ins-btn" aria-expanded={open} onClick={() => setOpen(o => !o)}>
+        <SparkIcon size={16} /> Insights <span className="ba-ins-count">{insights.length}</span><BdsIcon name={open ? 'chevron-up' : 'chevron-down'} size={14} />
+      </button>
+      {open && (
+        <div className="ba-ins-pop" role="dialog" aria-label="Insights">
+          {insights.map(i => (
+            <div key={i.id} className="ba-ins-row">
+              <span className="ba-ins-line">{(i.line ?? i.title).replace(/\.$/, '')}</span>
+              <button type="button" className="ba-sentence-link" onClick={() => { setOpen(false); onAct(i); }}>{i.fix?.label ?? 'Ask why'}</button>
+            </div>
+          ))}
+        </div>
+      )}
+    </div>
+  );
+}
 
 export function InsightLine({ insights, onAsk }: { insights: Insight[]; onAsk: (q: string) => void }) {
   const [i, setI] = useState(0);

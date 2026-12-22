@@ -6,7 +6,7 @@ import CostDetailPanel from './CostDetailPanel';
 import BillsPage from './BillsPage';
 import ChangeOrderPage from './ChangeOrderPage';
 import InvoiceRecordModal from './InvoiceRecordModal';
-import { AiViewBar, CellPopover, JobRail, InsightsFlyout, InsightLine, buildInsights, explainCategory, explainRow, type Explain, type Insight, type PopPos } from './BudgetAiVariants';
+import { AiViewBar, CellPopover, JobRail, InsightsFlyout, InsightLine, InsightNav, InsightSentence, InsightsButton, buildInsights, explainCategory, explainRow, type Explain, type Insight, type PopPos } from './BudgetAiVariants';
 import { recordsMentioned, allRecords, recordData, bulkBills, bulkBillSource, breakdownFor, cellsFor, cardFor, billSeed, coSeed, invoiceSeed, poPage, allowancePanel, selectionPage, ENTITY_NAME, type Source, type SourceCard, type BreakdownCol, type BreakdownTag } from '../budgetSources';
 import { MARKUP_PCT, type BudgetRow } from '../jcbMockData';
 import { JOBS, rowsForJob, statsForJob } from '../jcbJobs';
@@ -119,7 +119,7 @@ export default function JobCostingBudget({ onBack }: { onBack?: () => void; onOp
   // Set when the builder asks the agent to highlight something. The grid stays untouched otherwise.
   const hlAskedCodes = useRef<string[] | null>(null);
   const isCell = aiVariant === 'cell' || aiVariant === 'compare';
-  const [aiOpen, setAiOpen] = useState(false);
+  const [aiOpen, setAiOpen] = useState(() => typeof window !== 'undefined' && window.innerWidth > 1100);
   const [detailRow, setDetailRow] = useState<BudgetRow | null>(null);
   const [view, setView] = useState<ViewId>('all');
   const [searchOpen, setSearchOpen] = useState(false);
@@ -627,6 +627,8 @@ export default function JobCostingBudget({ onBack }: { onBack?: () => void; onOp
       setTagHl(null); setManualHl([]); setRowHl([src.code]);
       // The row opens with the card, so the related records the card links to are already on screen.
       setExpanded(prev => new Set(prev).add(src.code!));
+      // On a phone the agent covers the grid, so close it to surface the highlighted row.
+      if (window.innerWidth <= 768) setAiOpen(false);
       // Wait for the category to expand, then glide the row to the middle of the grid. No horizontal jump for a row.
       requestAnimationFrame(() => requestAnimationFrame(() => document.querySelector(`.jcb-table tr[data-code="${src.code}"]`)?.scrollIntoView({ block: 'center', behavior: 'smooth' })));
     },
@@ -642,16 +644,17 @@ export default function JobCostingBudget({ onBack }: { onBack?: () => void; onOp
         if (src.kind !== 'job_total') setExpanded(prev => new Set(prev).add(row.code));
       }
       // A record (bill, PO, change order) highlights its own line in the expanded row. A cost code highlights its cells.
-      if (src.kind === 'cost_code' || src.kind === 'job_total') { setTagHl(null); setRowHl([]); setManualHl(cellsFor(src) as Highlight[]); window.setTimeout(scrollToHl, 120); }
+      if (src.kind === 'cost_code' || src.kind === 'job_total') { setTagHl(null); setRowHl([]); setManualHl(cellsFor(src) as Highlight[]); if (window.innerWidth <= 768) setAiOpen(false); window.setTimeout(scrollToHl, 120); }
       else { setEntity(asEntity ? src : null); setManualHl([]); setRowHl([]); setTagHl(`${src.kind}:${src.id}`); window.setTimeout(() => { const c = document.querySelector('.jcb-table .jcb-tag-hl'); if (c) revealCell(c); }, 150); }
     },
     history: { threads, currentJobId: jobId, newChat, restore: restoreChat, remove: (id) => setThreads(ts => ts.filter(x => x.id !== id)) },
   };
   const chat = useBudgetChat(answerScoped, showHighlights, chatUi);
   // Switching entry point from the Review panel starts that variant clean.
-  const firstVariant = useRef(true);
+  const prevVariant = useRef(aiVariant);
   useEffect(() => {
-    if (firstVariant.current) { firstVariant.current = false; return; }
+    if (prevVariant.current === aiVariant) return;
+    prevVariant.current = aiVariant;
     setAiOpen(false); chat.reset(); setAiFilter({ over: false, category: null }); setViewResult(null); setManualHl([]); setCellPop(null);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [aiVariant]);
@@ -731,7 +734,7 @@ export default function JobCostingBudget({ onBack }: { onBack?: () => void; onOp
   const askAi = (q: string) => {
     if (aiVariant === 'view') { runView(q); return; }
     setAiOpen(true);
-    chat.send(q);
+    chat.send(q, true);
   };
   const showInsight = (i: Insight) => { setView('all'); setManualHl(i.hl); };
   const openCellPop = (spec: Explain) => (e: ReactMouseEvent<HTMLElement>) => {
@@ -741,6 +744,7 @@ export default function JobCostingBudget({ onBack }: { onBack?: () => void; onOp
     setCellPop({ spec, pos: flip ? { left, bottom: window.innerHeight - rect.top + 6 } : { left, top: rect.bottom + 6 } });
   };
   const insights = useMemo(() => buildInsights(ROWS), [ROWS]);
+  const [insI, setInsI] = useState(0);
   const viewChips = [
     ...(aiFilter.over ? [{ label: 'Over budget', onRemove: () => setAiFilter(f => ({ ...f, over: false })) }] : []),
     ...(aiFilter.category ? [{ label: aiFilter.category, onRemove: () => setAiFilter(f => ({ ...f, category: null })) }] : []),
@@ -805,6 +809,7 @@ export default function JobCostingBudget({ onBack }: { onBack?: () => void; onOp
           <button type="button" className="jcb-icon-btn" aria-label="Help"><InfoIcon /></button>
           <button type="button" className="jcb-icon-btn" aria-label="Share"><ShareIcon /></button>
           <button type="button" className="jcb-icon-btn" aria-label="Home"><HomeIcon /></button>
+          {insightEntry === 'button' && <InsightsButton insights={insights} onAct={(i) => askAi(i.fix?.ask ?? i.ask)} />}
           {usesPanel && (
             <button type="button" className="ba-ask-btn" onClick={() => setAiOpen(o => !o)} aria-pressed={aiOpen}>
               <SparkIcon size={16} /> Budget agent
@@ -859,11 +864,20 @@ export default function JobCostingBudget({ onBack }: { onBack?: () => void; onOp
             <span className="jcb-sum-value">{fmt(job.profit)}<InfoIcon className="jcb-sum-info" /></span>
           </button>
         </div>
+        {insightEntry === 'summary' && insights[0] && (() => { const x = insights[Math.min(insI, insights.length - 1)]; return (
+          <div className="jcb-sum-group jcb-sum-insight" aria-label="Insight">
+            <span className="jcb-sum-label"><SparkIcon size={12} /> {x.kicker}<InsightNav n={insights.length} i={Math.min(insI, insights.length - 1)} setI={setInsI} /></span>
+            <span className="jcb-sum-value">{x.figure ?? x.chip}</span>
+            <span className="ob-insight-sub" title={x.body}>{x.short ?? (x.chip ?? x.title).replace(x.figure ?? '', '').trim()}</span>
+            <span className="ob-insight-row ob-insight-actions">{x.fix ? <button type="button" className="ob-insight-fix" onClick={() => askAi(x.fix!.ask)}>{x.fix.label}</button> : <button type="button" className="ob-insight-fix" onClick={() => askAi(x.ask)}>Ask why</button>}</span>
+          </div>
+        ); })()}
         <p className="ba-tap-hint"><SparkIcon size={12} /> Tap any figure to ask AI about it.</p>
       </div>
 
       {/* ─── View bar ─── */}
-      {(isCell || aiVariant === 'view') && insightEntry === 'strip' && !aiOpen && <InsightLine insights={insights} onAsk={askAi} />}
+      {(isCell || aiVariant === 'view') && insightEntry === 'strip' && <InsightLine insights={insights} onAsk={askAi} />}
+      {insightEntry === 'sentence' && <InsightSentence insight={insights[0]} onAct={(i) => askAi(i.fix?.ask ?? i.ask)} />}
       <div className="jcb-viewbar">
         <label className="jcb-view-label" htmlFor="jcb-view">View</label>
         <div className="jcb-view-select">
@@ -876,12 +890,6 @@ export default function JobCostingBudget({ onBack }: { onBack?: () => void; onOp
         <button type="button" className={`jcb-icon-btn ${searchOpen ? 'is-active' : ''}`} aria-label="Search" onClick={() => setSearchOpen(o => !o)}>
           <BdsIcon name="search" size={18} />
         </button>
-        {highlights.length > 0 && (
-          <span className="jcb-hl-chip">
-            <SparkIcon size={13} /> AI highlighted {highlights.length} cell{highlights.length === 1 ? '' : 's'}
-            <button type="button" onClick={() => { setManualHl([]); setHlDismissedAt(chat.messages.length); }}>Clear</button>
-          </span>
-        )}
         {aiVariant === 'view' && !aiOpen && (
           <AiViewBar
             onSubmit={runView}

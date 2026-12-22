@@ -1,8 +1,10 @@
 import { useState, useLayoutEffect, useMemo, useEffect, useRef } from 'react';
 import '../bds-tokens.css';
 import { BdsButton, BdsIcon } from '../bds';
-import { JobRail, InsightsFlyout, type Insight } from './BudgetAiVariants';
+import { JobRail, InsightsFlyout, InsightLine, InsightNav, InsightSentence, InsightsButton, type Insight } from './BudgetAiVariants';
+import { useReviewSettings } from '../reviewSettings';
 import { ChatSurface, ScopeChip, SparkIcon, useBudgetChat, sumRows, type Scope, type AiReply, type Highlight, type FactSection } from './BudgetAssistant';
+import type { Source } from '../budgetSources';
 import { JOBS as BASE_JOBS, statsForJob } from '../jcbJobs';
 
 // The test job from the real page comes first, then the sample jobs the rest of the prototype uses.
@@ -142,7 +144,8 @@ export default function JobCostingBudgetOB() {
   const job = JOBS.find(j => j.id === jobId)!;
   const jobName = job.name;
   // Other jobs are scaled copies of the sample numbers, like the fixed price page.
-  const groups = useMemo(() => GROUPS.map(g => ({ ...g, lines: g.lines.map(l => ({ ...l, orig: l.orig * job.scale, rev: l.rev * job.scale, actual: l.actual * job.scale, bv: l.bv * job.scale, projected: l.projected * job.scale, origPrice: l.origPrice * job.scale, revPrice: l.revPrice * job.scale })) })), [job.scale]);
+  const [refOv, setRefOv] = useState<string[]>([]);
+  const groups = useMemo(() => GROUPS.map(g => ({ ...g, lines: g.lines.map(l0 => { const sw = refOv.includes(l0.code || l0.name); const l: Line = sw ? { ...l0, ref: 'Budgeted costs', projected: Math.max(l0.rev, l0.actual) } : l0; return ({ ...l, orig: l.orig * job.scale, rev: l.rev * job.scale, actual: l.actual * job.scale, bv: l.bv * job.scale, projected: l.projected * job.scale, origPrice: l.origPrice * job.scale, revPrice: l.revPrice * job.scale }); }) })), [job.scale, refOv]);
   const all = groups.flatMap(g => g.lines);
   const projected = sumLines(all, l => l.projected);
   const actual = sumLines(all, l => l.actual);
@@ -167,7 +170,8 @@ export default function JobCostingBudgetOB() {
     return () => { document.removeEventListener('mousedown', onDown); document.removeEventListener('keydown', onKey); };
   }, [openCol]);
   // Ask AI: same docked assistant as the fixed price page, answering from the open book numbers.
-  const [aiOpen, setAiOpen] = useState(false);
+  const insightEntry = useReviewSettings().insightEntry;
+  const [aiOpen, setAiOpen] = useState(() => typeof window !== 'undefined' && window.innerWidth > 1100);
   const [scope, setScope] = useState<Scope>({ kind: 'job' });
   // The page only goes blank when "all jobs" is picked in the job picker. Asking the chat across jobs leaves it alone.
   const [pageAll, setPageAll] = useState(false);
@@ -187,33 +191,51 @@ export default function JobCostingBudgetOB() {
   const uninv = all.map(l => ({ l, d: l.actual - l.invoiced })).filter(x => x.d > 0.005).sort((a, b) => b.d - a.d);
   const uninvTotal = uninv.reduce((a, x) => a + x.d, 0);
   const names = (ls: Line[]) => ls.length <= 2 ? ls.map(l => l.name).join(' and ') : `${ls[0].name} and ${ls.length - 1} others`;
+  // Overrun on codes with nothing committed: the cost landed without a purchase order behind it.
+  const noPoOver = over.filter(x => x.l.committed === 0);
   const insights: Insight[] = [];
+  const [insI, setInsI] = useState(0);
   if (over.length) insights.push({
-    id: 'over', tone: 'red', kicker: 'Cost overrun',
+    id: 'over', tone: 'red', kicker: 'Cost overrun', figure: money(totalOver), chip: `${money(totalOver)} over on ${over.length} code${over.length === 1 ? '' : 's'}`,
+    short: `across ${over.length} cost code${over.length === 1 ? '' : 's'}${noPoOver.length ? '. ' + (noPoOver.length === over.length ? (over.length === 1 ? 'It has no purchase order.' : 'None have a purchase order.') : noPoOver.length + ' have no purchase order.') : ''}`,
+    line: `You're ${money(totalOver)} over budget${noPoOver.length ? (noPoOver.length === over.length ? (over.length === 1 ? ', and that code has no purchase order' : ', and none of the codes have a purchase order') : `, and ${noPoOver.length} of the ${over.length} codes have no purchase order`) : ` across ${over.length} cost code${over.length === 1 ? '' : 's'}`}`,
     title: `${over.length} cost code${over.length === 1 ? ' is' : 's are'} projected over budget`,
     body: `${money(totalOver)} above plan. ${names(over.map(x => x.l))}${over.length === 1 ? ' is' : ' are'} the cause.`,
     hl: over.map(x => ({ code: keyOf(x.l), col: 'rvp' })), ask: 'Which cost codes are over budget?',
+    fix: { label: 'Review the bills', ask: 'Which cost codes are over budget?' },
+  });
+  if (estProfit > 0 && estProfit - curProfit > Math.max(50, estProfit * 0.01)) insights.push({
+    id: 'profit', tone: 'amber', kicker: 'Projected profit', figure: money(curProfit), chip: `Profit ${money(curProfit)}`,
+    short: `${money(estProfit - curProfit)} below the estimate`,
+    title: `Profit is ${money(estProfit - curProfit)} below the estimate`,
+    body: `The estimate promised ${money(estProfit)}. At current projections you'll make ${money(curProfit)}.`,
+    hl: over.map(x => ({ code: keyOf(x.l), col: 'rvp' })), ask: 'What is my projected profit?',
+    fix: { label: 'See what moved', ask: 'What changed since the original budget?' },
   });
   if (zeroProj.length) {
     const without = savings - zeroRev;
     insights.push({
-      id: 'proj', tone: 'amber', kicker: 'Projection',
+      id: 'proj', tone: 'amber', kicker: 'Projection', figure: money(zeroRev), chip: `Savings rely on ${zeroProj.length} code${zeroProj.length === 1 ? '' : 's'}`,
+      short: `projected at $0 on ${zeroProj.length} cost code${zeroProj.length === 1 ? '' : 's'}`,
       title: `Your savings rely on ${zeroProj.length} code${zeroProj.length === 1 ? '' : 's'} with no costs yet`,
       body: `${names(zeroProj)} ${zeroProj.length === 1 ? 'is' : 'are'} projected at $0 against ${money(zeroRev)} of budget. Without ${zeroProj.length === 1 ? 'it' : 'them'} the job is ${without < 0 ? `${money(-without)} over` : `${money(without)} under`} budget.`,
       hl: zeroProj.flatMap(l => [{ code: keyOf(l), col: 'projected' }, { code: keyOf(l), col: 'rvp' }]), ask: 'Why is my projected cost lower than my budget?',
+      fix: { label: 'Switch reference', ask: 'Why is my projected cost lower than my budget?', id: 'switch-ref' },
     });
   }
   if (uninv.length) insights.push({
-    id: 'inv', tone: 'blue', kicker: 'Costs not invoiced',
+    id: 'inv', tone: 'blue', kicker: 'Costs not invoiced', figure: money(uninvTotal), chip: `${money(uninvTotal)} not invoiced`,
+    short: `not invoiced yet, across ${uninv.length} cost code${uninv.length === 1 ? '' : 's'}`,
     title: `${uninv.length} code${uninv.length === 1 ? ' has' : 's have'} costs that are not invoiced yet`,
     body: `${uninv[0].l.name}: ${money(uninv[0].l.actual)} of cost, ${money(uninv[0].l.invoiced)} invoiced. ${money(uninvTotal)} in all is waiting to be billed.`,
     hl: uninv.flatMap(x => [{ code: keyOf(x.l), col: 'actual' }, { code: keyOf(x.l), col: 'invoiced' }]), ask: 'How much is left to invoice?',
+    fix: { label: 'Invoice the costs', ask: 'How much is left to invoice?' },
   });
   const [manualHl, setManualHl] = useState<Highlight[]>([]);
   const [hlDismissedAt, setHlDismissedAt] = useState(-1);
   const tableRef = useRef<HTMLTableElement>(null);
 
-  const answer = (q: string): AiReply => {
+  const answerRaw = (q: string): AiReply => {
     const low = q.toLowerCase();
     if (scopeJobs) {
       const label = scope.kind === 'all' ? `Based on all ${JOBS.length} open jobs` : `Based on ${scopeJobs.length} selected jobs`;
@@ -302,7 +324,29 @@ export default function JobCostingBudgetOB() {
     }
     return { text: `Projected total cost is ${money(projected)}. ${money(actual)} is spent so far and ${money(toComplete)} is still to complete. Try asking about over-budget codes, what is left to invoice, or any cost code by name.`, scope: scopeLbl, calc: [[{ label: 'Projected cost', value: money(projected) }, { op: '−', label: 'Actual cost', value: money(actual) }, { op: '=', label: 'Cost to complete', value: money(toComplete), strong: true }]] };
   };
-  const askAi = (q: string) => { setAiOpen(true); chat.send(q); };
+  // Cost codes in an answer are links: selecting one highlights its row. Nothing highlights on its own.
+  const [rowHl, setRowHl] = useState<string[]>([]);
+  const answer = (q: string): AiReply => {
+    const r = answerRaw(q);
+    const o = typeof r === 'string' ? { text: r } : r;
+    const srcOf = (l: Line): Source => ({ kind: 'cost_code', id: keyOf(l), code: keyOf(l), label: rowName(l) });
+    const prose = [o.text, o.why, ...(o.suggest ?? [])].join('\n');
+    const cites = all.filter(l => prose.includes(rowName(l))).map(srcOf);
+    const cite = (rows: { label: string; value: string }[]) => rows.map(x => { const l = all.find(y => rowName(y) === x.label); return l ? { ...x, source: srcOf(l) } : x; });
+    return { ...o, highlights: undefined, cites, sections: o.sections?.map(sec => ({ ...sec, rows: cite(sec.rows) })) } as AiReply;
+  };
+  const runFix = (x: Insight) => {
+    if (!x.fix) return;
+    if (x.fix.id === 'switch-ref') {
+      const ls = zeroProj; const proj0 = projected;
+      setRefOv(prev => [...prev, ...ls.map(keyOf)]);
+      setAiOpen(true);
+      const added = sumLines(ls, l => Math.max(l.rev, l.actual));
+      chat.note(`I switched ${names(ls)} to Budgeted costs. Projected cost goes from ${money(proj0)} to ${money(proj0 + added)}, so the job is no longer counting on $0 for ${ls.length === 1 ? 'that code' : 'those codes'}. You can change the projection reference back on the cost code at any time.`);
+    } else askAi(x.fix.ask);
+  };
+  const runFix2 = (i: Insight) => { if (i.fix) runFix(i); else askAi(i.ask); };
+  const askAi = (q: string) => { setAiOpen(true); chat.send(q, true); };
   const showHighlights = () => {
     setCollapsed(new Set());
     setManualHl([]);
@@ -314,9 +358,11 @@ export default function JobCostingBudgetOB() {
     leading: <ScopeChip jobs={JOBS} currentName={jobName} scope={scope} currentId={jobId} />,
     selectJob: switchJob,
     hlDismissedAt,
+    openSource: (src) => { if (!src?.code) return; setCollapsed(new Set()); setManualHl([]); setRowHl([src.code]); if (window.innerWidth <= 768) setAiOpen(false); },
+    highlightCodes: (codes) => { setCollapsed(new Set()); setManualHl([]); setRowHl(codes); if (window.innerWidth <= 768) setAiOpen(false); },
+    previewSource: (src) => { if (!src?.code) { setRowHl([]); return; } setCollapsed(new Set()); setManualHl([]); setRowHl([src.code]); if (window.innerWidth <= 768) setAiOpen(false); },
   });
-  const lastAi = [...chat.messages].reverse().find(m => m.role === 'ai');
-  const highlights: Highlight[] = manualHl.length ? manualHl : hlDismissedAt === chat.messages.length ? [] : (lastAi?.hl ?? []);
+  const highlights: Highlight[] = manualHl;
   // Apply highlight classes to the grid cells the answer is about.
   useEffect(() => {
     const t = tableRef.current;
@@ -330,6 +376,14 @@ export default function JobCostingBudgetOB() {
     if (first) first.scrollIntoView({ block: 'center', inline: 'center', behavior: 'smooth' });
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [chat.messages.length, hlDismissedAt, manualHl, collapsed, jobId]);
+  useEffect(() => {
+    const t = tableRef.current;
+    if (!t) return;
+    t.querySelectorAll('tr.ob-hl-row').forEach(el => el.classList.remove('ob-hl-row'));
+    let first: Element | null = null;
+    for (const c of rowHl) { const tr = t.querySelector(`tr[data-code="${CSS.escape(c)}"]`); if (tr) { tr.classList.add('ob-hl-row'); first = first ?? tr; } }
+    if (first) window.setTimeout(() => first!.scrollIntoView({ block: 'center', behavior: 'smooth' }), 60);
+  }, [rowHl, collapsed]);
   const toggle = (code: string) => setCollapsed(prev => { const n = new Set(prev); if (n.has(code)) n.delete(code); else n.add(code); return n; });
 
   return (
@@ -346,6 +400,7 @@ export default function JobCostingBudgetOB() {
           <button type="button" className="ob-icon-btn" aria-label="Help"><InfoIcon /></button>
           <button type="button" className="ob-icon-btn" aria-label="Share"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round"><path d="M12 15V3" /><polyline points="8 7 12 3 16 7" /><path d="M5 12v8h14v-8" /></svg></button>
           <button type="button" className="ob-icon-btn" aria-label="Home"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round"><path d="M4 11l8-7 8 7" /><path d="M6 10v10h12V10" /></svg></button>
+          {insightEntry === 'button' && <InsightsButton insights={insights} onAct={runFix2} />}
           <button type="button" className="ba-ask-btn" onClick={() => { setAiOpen(o => !o); }} aria-pressed={aiOpen}>
             <SparkIcon size={16} /> Budget agent
           </button>
@@ -359,7 +414,7 @@ export default function JobCostingBudgetOB() {
           <p>Pick a single job to see its budget. The assistant can compare across all jobs.</p>
         </div>
       ) : (<>
-      <div className="ob-cards">
+      <div className={'ob-cards' + (insightEntry === 'summary' && insights[0] ? ' has-insight' : '')}>
         <section className="ob-card">
           <div className="ob-stat ob-stat-lead">
             <button type="button" className="ob-tap" title="Ask AI about this" onClick={() => askAi('What makes up my projected cost?')}>
@@ -391,8 +446,18 @@ export default function JobCostingBudgetOB() {
             <div className="ob-track"><div className="ob-fill" style={{ width: `${(invoiced / revisedPrice) * 100}%` }} /></div>
           </div>
         </section>
+        {insightEntry === 'summary' && insights[0] && (() => { const ci = Math.min(insI, insights.length - 1); const x = insights[ci]; return (
+          <section className="ob-card ob-insight-card" aria-label="Insight">
+            <span className="ob-label"><SparkIcon size={13} /> {x.kicker}<InsightNav n={insights.length} i={ci} setI={setInsI} /></span>
+            <span className="ob-value">{x.figure ?? x.chip}</span>
+            <span className="ob-insight-sub" title={x.body}>{x.short ?? (x.chip ?? x.title).replace(x.figure ?? '', '').trim()}</span>
+            <span className="ob-insight-row ob-insight-actions">{x.fix ? <button type="button" className="ob-insight-fix" onClick={() => runFix(x)}>{x.fix.label}</button> : <button type="button" className="ob-insight-fix" onClick={() => askAi(x.ask)}>Ask why</button>}</span>
+          </section>
+        ); })()}
       </div>
 
+      {insights.length > 0 && (insightEntry === 'strip') && <InsightLine insights={insights} onAsk={askAi} />}
+      {insightEntry === 'sentence' && <InsightSentence insight={insights[0]} onAct={runFix2} />}
       <div className="ob-viewbar">
         <span className="ob-view-label">View</span>
         <div className="ob-select">
@@ -401,13 +466,7 @@ export default function JobCostingBudgetOB() {
         </div>
         <button type="button" className="ob-icon-btn" aria-label="Filter"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinejoin="round"><polygon points="3 4 21 4 14 12.5 14 20 10 18 10 12.5 3 4" /></svg></button>
         <button type="button" className="ob-icon-btn" aria-label="Search"><BdsIcon name="search" size={18} /></button>
-        {highlights.length > 0 && (
-          <span className="jcb-hl-chip">
-            <SparkIcon size={13} /> AI highlighted {highlights.length} cell{highlights.length === 1 ? '' : 's'}
-            <button type="button" onClick={() => { setManualHl([]); setHlDismissedAt(chat.messages.length); }}>Clear</button>
-          </span>
-        )}
-        {insights.length > 0 && <InsightsFlyout insights={insights} onShow={(i) => { setCollapsed(new Set()); setManualHl(i.hl); }} onAsk={askAi} />}
+        {insights.length > 0 && insightEntry === 'flyout' && <InsightsFlyout insights={insights} onShow={(i) => { setCollapsed(new Set()); setManualHl(i.hl); }} onAsk={askAi} />}
       </div>
 
       <div className="ob-table-wrap">
@@ -450,7 +509,7 @@ export default function JobCostingBudgetOB() {
       </div>
       </>)}
     </div>
-    {aiOpen && <ChatSurface chat={chat} mode="panel" onClose={() => setAiOpen(false)} />}
+    {aiOpen && <ChatSurface chat={chat} mode="panel" onClose={() => { setAiOpen(false); setRowHl([]); setManualHl([]); }} />}
     </div>
   );
 }

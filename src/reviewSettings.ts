@@ -22,7 +22,7 @@ import { useEffect, useState } from 'react';
 export type ContractType = 'open-book' | 'fixed-price';
 export type ViewerRole = 'pm' | 'bookkeeper';
 export type AiEntry = 'cell' | 'compare' | 'view' | 'floating' | 'bar';
-export type InsightEntry = 'flyout' | 'strip';
+export type InsightEntry = 'flyout' | 'strip' | 'summary' | 'sentence' | 'button';
 export type EntityLayout = 'modal' | 'beside' | 'floating';
 export type AutoHighlight = 'off' | 'rows' | 'cells';
 export type CoLayout = 'inline' | 'ownGrid';
@@ -52,7 +52,7 @@ const DEFAULTS: ReviewSettings = {
   aiEntry: 'cell',
   insightEntry: 'strip',
   autoHighlight: 'off',
-  entityLayout: 'modal',
+  entityLayout: 'beside',
   coLayout: 'inline',
   hiddenLinesLayout: 'oneLine',
 };
@@ -67,6 +67,18 @@ function read(): ReviewSettings {
     const saved = JSON.parse(raw) as Partial<ReviewSettings>;
     // The edge tab option was removed; a saved 'tab' falls back to the strip.
     if ((saved.insightEntry as string) === 'tab') saved.insightEntry = 'strip';
+    // Auto highlight was tried during review and left on in some browsers. Reset it to Off once, so answers only highlight when asked or clicked.
+    if (!localStorage.getItem('bt-ah-reset-1')) {
+      delete saved.autoHighlight;
+      localStorage.setItem('bt-ah-reset-1', '1');
+      localStorage.setItem(KEY, JSON.stringify(saved));
+    }
+    // Records now open beside the agent by default. Clear an older saved choice once.
+    if (!localStorage.getItem('bt-el-reset-1')) {
+      delete saved.entityLayout;
+      localStorage.setItem('bt-el-reset-1', '1');
+      localStorage.setItem(KEY, JSON.stringify(saved));
+    }
     return { ...DEFAULTS, ...saved };
   } catch {
     return DEFAULTS;

@@ -83,13 +83,20 @@ const REVIEW_VARIANTS = [
   {
     key: 'insightEntry' as const,
     label: 'Insights',
+    stack: true,
     options: [
       { value: 'flyout' as const, label: 'Dropdown' },
       { value: 'strip' as const, label: 'Strip' },
+      { value: 'summary' as const, label: 'In summary' },
+      { value: 'sentence' as const, label: 'One sentence' },
+      { value: 'button' as const, label: 'Header button' },
     ],
     note: {
+      sentence: 'One quiet sentence under the summary about the most important thing, with a single link. No card, pager or tag.',
+      button: 'An Insights button with a count sits beside Budget agent. The summary stays untouched and the list opens from the button.',
       flyout: 'An "N insights" button above the grid opens a list.',
       strip: 'The top insight sits above the grid as one line with Ask why. Arrows cycle through the rest.',
+      summary: 'No separate insight. A short chip sits under the figure it explains, such as $800.26 over on 1 code. Click it to ask why.',
     } as Record<string, string>,
   },
   {
